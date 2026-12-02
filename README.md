@@ -270,6 +270,19 @@ daemon state, a fingerprint of the installed signature files, the latest scan's
 open SOFT count, and new SOFT, closed SOFT and HARD counts by category over the
 last 24 hours. A SOFT finding closes when a scan observes that the forget window
 has elapsed. Daily counts use the transition history recorded after the upgrade.
+The message also includes Linux load averages and CPU count, available memory,
+uptime, and free space on local disks.
+
+For an on-demand digest, configure Telegram with the numeric ID of your
+private chat, start the bot in Telegram, and enable the command listener:
+
+```bash
+sudo systemctl enable --now eyes-cerberus-telegram.service
+```
+
+Send `/status` from that chat. The service uses Python 3 and Telegram long
+polling. Use one listener for the bot, with no Telegram webhook configured.
+The command menu is registered for the configured chat.
 
 ### Reports
 

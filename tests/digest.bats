@@ -68,6 +68,8 @@ SHIM
   [[ "$output" == *"New SOFT: 2"* && "$output" == *"persistence: 1"* && "$output" == *"high_cpu: 1"* ]]
   [[ "$output" == *"Closed SOFT: 2"* && "$output" == *"stale: 1"* ]]
   [[ "$output" == *"HARD events: 1 (daemon_down: 1)"* ]]
+  [[ "$output" == *"CPU load (1/5/15 min):"* && "$output" == *"Memory available:"* ]]
+  [[ "$output" == *"Uptime:"* && "$output" == *"Local disk space:"* ]]
   [[ "$output" != *private* ]]
   [ ! -e "$FIXTURE_DIR/curl.args" ]
 }
@@ -78,7 +80,8 @@ SHIM
   [ "$status" -eq 0 ]
   run bash -c 'tr "\0" "\n" < "$FIXTURE_DIR/curl.args" | jq -Rr "fromjson? | objects | .text"'
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'HARD events: 0' ]]
+  [[ "$output" == *$'HARD events: 0\nCPU load'* ]]
+  [[ "$output" == *"Local disk space:"* ]]
   [[ "$output" == *$'Daemon: active\nSignatures: none\n'* ]]
 }
 

@@ -1,0 +1,19 @@
+[Unit]
+Description=Eyes Cerberus Telegram status command
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/eyes-cerberus
+ExecStart=/opt/eyes-cerberus/cerberus.sh telegram-poll
+User=root
+UMask=0077
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

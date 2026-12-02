@@ -35,6 +35,37 @@ digest_alerts() {
   ' "${history[@]}" </dev/null
 }
 
+digest_host_metrics() {
+  local load="unavailable" memory="unavailable" uptime="unavailable" disks
+  if [ -r /proc/loadavg ]; then
+    load="$(awk '{printf "%s / %s / %s", $1, $2, $3}' /proc/loadavg)"
+  fi
+  if [ -r /proc/meminfo ]; then
+    memory="$(awk '
+      /^MemTotal:/ { total = $2 }
+      /^MemAvailable:/ { available = $2; found = 1 }
+      END {
+        if (total > 0 && found) printf "%.2f / %.2f GiB", available / 1048576, total / 1048576
+        else printf "unavailable"
+      }
+    ' /proc/meminfo)"
+  fi
+  if [ -r /proc/uptime ]; then
+    uptime="$(awk '{printf "%dd %02dh %02dm", $1 / 86400, ($1 % 86400) / 3600, ($1 % 3600) / 60}' /proc/uptime)"
+  fi
+  disks="$(LC_ALL=C df -hl -x tmpfs -x devtmpfs -x squashfs --output=fstype,avail,size,pcent,target 2>/dev/null \
+    | awk 'NR > 1 {
+        type = $1; free = $2; size = $3; used = $4
+        for (i = 1; i <= 4; i++) sub(/^[[:space:]]*[^[:space:]]+[[:space:]]+/, "")
+        if (type == "overlay" && $0 != "/") next
+        if (++count <= 12) printf "  %s  %s / %s available (%s used)\n", substr($0, 1, 120), free, size, used
+      }
+      END { if (count > 12) printf "  %d more mounts\n", count - 12 }')" || disks=""
+  printf 'CPU load (1/5/15 min): %s (%s CPUs)\n' "$load" "$(nproc 2>/dev/null || echo '?')"
+  printf 'Memory available: %s\nUptime: %s\n' "$memory" "$uptime"
+  printf 'Local disk space:\n%s\n' "${disks:-  unavailable}"
+}
+
 digest_text() {
   local daemon host fingerprints open=0 stats
   local -a signatures=()
@@ -62,6 +93,7 @@ digest_text() {
     "Signatures: $fingerprints" \
     "Open SOFT (last scan): $open" \
     "$stats"
+  digest_host_metrics
 }
 
 cmd_daily_digest() {

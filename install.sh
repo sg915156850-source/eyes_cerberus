@@ -168,7 +168,7 @@ do_ chmod 700 "$STATE_DIR/evidence" "$STATE_DIR/quarantine"
 # --- systemd ----------------------------------------------------------------
 say "installing units -> $UNIT_DIR"
 do_ mkdir -p "$UNIT_DIR"
-for unit in eyes-cerberus.service eyes-cerberus-failure.service eyes-cerberus-digest.service eyes-cerberus-digest.timer; do
+for unit in eyes-cerberus.service eyes-cerberus-failure.service eyes-cerberus-digest.service eyes-cerberus-digest.timer eyes-cerberus-telegram.service; do
   if [ "$DRY" = 1 ]; then
     printf '    would: install %s with paths rewritten to %s\n' "$unit" "$CODE_DIR"
     continue

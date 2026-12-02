@@ -160,6 +160,17 @@ case "${1:-run}" in
       && printf 'Test notification accepted by %s.\n' "$NOTIFY_METHOD"
     ;;
   daily-digest) shift; cmd_daily_digest "$@" ;;
+  telegram-poll)
+    [ "$NOTIFY_METHOD" = telegram ] || exit 0
+    check_config_perms || exit 1
+    if ! [[ "$TG_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]+$ && "$TG_CHAT" =~ ^[1-9][0-9]*$ ]]; then
+      err "telegram-poll requires a bot token and a private Telegram chat ID"
+      exit 1
+    fi
+    require_tool python3 || exit 1
+    TG_TOKEN="$TG_TOKEN" TG_CHAT="$TG_CHAT" CERBERUS_CONF_DIR="$ETC_DIR" CERBERUS_STATE_DIR="$STATE_DIR" \
+      exec python3 -I -u "$_dir/lib/telegram_poll.py" "$_dir/cerberus.sh"
+    ;;
   quarantine) shift; cmd_quarantine "$@" ;;
   update-sigs) shift; sig_update "$@" ;;
   report) shift; report "${1:-7}" "${2:-html}" ;;
@@ -176,6 +187,7 @@ Usage: $0 {run|scan|dryscan|baseline|version}
   notify-test    send a test message through the configured notification channel
   daily-digest [--preview]
             send the daily summary or print it locally
+  telegram-poll  answer /status for the configured private Telegram chat
   notify-failure  emit a "daemon is down" alert (used by OnFailure=)
   quarantine [list|restore <id>]
             review what was contained, or put a file back

@@ -57,6 +57,7 @@ Section: admin
 Priority: optional
 Architecture: all
 Depends: bash (>= 4.4), coreutils, procps, iproute2, iptables
+Recommends: python3, ca-certificates
 Installed-Size: $INSTALLED_SIZE
 Maintainer: Eyes Cerberus <245840742+sg915156850-source@users.noreply.github.com>
 Homepage: https://github.com/sg915156850-source/eyes_cerberus
@@ -109,6 +110,10 @@ if [ -d /run/systemd/system ]; then
   # is-enabled still says what the operator had chosen.
   case "$1" in
     configure|abort-upgrade)
+      if [ -n "${2:-}" ] && systemctl is-enabled --quiet eyes-cerberus-telegram.service 2>/dev/null; then
+        systemctl start eyes-cerberus-telegram.service ||
+          echo "eyes-cerberus: Telegram listener did not start -- see: journalctl -u eyes-cerberus-telegram.service" >&2
+      fi
       if [ -n "${2:-}" ] && systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then
         if systemctl start "$UNIT"; then
           started=1
@@ -148,11 +153,13 @@ UNIT=eyes-cerberus.service
 [ -d /run/systemd/system ] || exit 0
 case "$1" in
   remove)
+    systemctl disable --now eyes-cerberus-telegram.service >/dev/null 2>&1 || true
     systemctl disable --now eyes-cerberus-digest.timer >/dev/null 2>&1 || true
     systemctl stop eyes-cerberus-digest.service >/dev/null 2>&1 || true
     systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
     ;;
   upgrade|failed-upgrade)
+    systemctl stop eyes-cerberus-telegram.service >/dev/null 2>&1 || true
     systemctl stop "$UNIT" >/dev/null 2>&1 || true
     ;;
 esac
