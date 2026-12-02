@@ -40,6 +40,8 @@ source "$_dir/lib/respond.sh"
 source "$_dir/lib/sigupdate.sh"
 # shellcheck source=lib/report.sh
 source "$_dir/lib/report.sh"
+# shellcheck source=lib/digest.sh
+source "$_dir/lib/digest.sh"
 # shellcheck source=lib/sshharden.sh
 source "$_dir/lib/sshharden.sh"
 
@@ -149,6 +151,15 @@ case "${1:-run}" in
             CERBERUS_DRY_RUN=1 DRY_RUN=1 one_pass noact ;;
   baseline) baseline_build ;;
   notify-failure) cmd_notify_failure ;;
+  notify-test)
+    if [ "$NOTIFY_METHOD" = log ]; then
+      warn "NOTIFY_METHOD=log: external notifications are disabled; configure telegram, webhook or email"
+      exit 1
+    fi
+    notify TEST "Test notification from $(hostname 2>/dev/null || echo unknown)" \
+      && printf 'Test notification accepted by %s.\n' "$NOTIFY_METHOD"
+    ;;
+  daily-digest) shift; cmd_daily_digest "$@" ;;
   quarantine) shift; cmd_quarantine "$@" ;;
   update-sigs) shift; sig_update "$@" ;;
   report) shift; report "${1:-7}" "${2:-html}" ;;
@@ -162,6 +173,9 @@ Usage: $0 {run|scan|dryscan|baseline|version}
   scan      one pass: detect + respond
   dryscan   one pass: detect + print only, no action
   baseline  rebuild persistence baseline from current host state
+  notify-test    send a test message through the configured notification channel
+  daily-digest [--preview]
+            send the daily summary or print it locally
   notify-failure  emit a "daemon is down" alert (used by OnFailure=)
   quarantine [list|restore <id>]
             review what was contained, or put a file back

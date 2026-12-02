@@ -1,0 +1,12 @@
+[Unit]
+Description=Eyes Cerberus daily digest
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/eyes-cerberus
+ExecStart=/opt/eyes-cerberus/cerberus.sh daily-digest
+User=root
+UMask=0077
+NoNewPrivileges=yes

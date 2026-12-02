@@ -149,6 +149,7 @@ case "${1:-status}" in
     ;;
   restore) shift; cmd_restore "$@" ;;
   digest)  cmd_digest "${2:-1}" ;;
+  notify-test|daily-digest) exec "$ROOT/cerberus.sh" "$@" ;;
   report)  shift; exec "$ROOT/cerberus.sh" report "${1:-7}" "${2:-html}" ;;
   logs)    exec journalctl -u "$UNIT" -n "${2:-100}" --no-pager ;;
   help|*)
@@ -164,6 +165,8 @@ Usage: $0 <command>
   quarantine     list what has been contained
   restore <id>   put a quarantined file back (prompts; --force to skip)
   digest [days]  summarise state/events.jsonl (default 1 day)
+  notify-test    send a test notification
+  daily-digest [--preview]  send or preview the daily summary
   report [days] [html|json]
                  full period report on stdout (default 7 days, html)
   logs [n]       journalctl for the unit (default 100 lines)

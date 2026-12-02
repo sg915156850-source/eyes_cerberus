@@ -59,6 +59,7 @@ QUARANTINE_DIR="$STATE_DIR/quarantine"
 BASELINE_DIR="$STATE_DIR/baseline"
 EVENTS_LOG="$STATE_DIR/events.jsonl"
 RUN_LOG="$STATE_DIR/cerberus.log"
+ALERT_HISTORY="$STATE_DIR/alert_history.tsv"
 WHITELIST_FILE="$ETC_DIR/whitelist.txt"
 CONFIG_FILE="$ETC_DIR/cerberus.env"
 
@@ -170,7 +171,7 @@ state_writable() {
 # being installed and configured.
 rotate_logs() {
   local f sz i
-  for f in "$EVENTS_LOG" "$RUN_LOG"; do
+  for f in "$EVENTS_LOG" "$RUN_LOG" "$ALERT_HISTORY"; do
     [ -f "$f" ] || continue
     sz="$(stat -c '%s' "$f" 2>/dev/null || echo 0)"
     [ "$sz" -gt "${LOG_MAX_BYTES:-10485760}" ] || continue
@@ -281,45 +282,65 @@ emit_event() {
     "$(json_escape "$ts")" "$(json_escape "$sev")" "$(json_escape "$cat")" \
     "$(json_escape "$pid")" "$(json_escape "$detail")" >> "$EVENTS_LOG"
 
+  if [ "$sev" = "HARD" ]; then
+    record_alert_transition "${EPOCHSECONDS:-$(date +%s)}" hard "$cat"
+  fi
   if [ "$sev" = "HARD" ] || [ "$NOTIFY_MIN_SEVERITY" = "SOFT" ]; then
-    notify "$sev" "[$sev/$cat] pid=$pid $detail"
+    notify "$sev" "[$sev/$cat] pid=$pid $detail" || true
   fi
 }
 
+# Store only fixed detector categories. Process arguments and other evidence
+# stay out of the history and the digest.
+record_alert_transition() {
+  printf '%s\t%s\t%s\n' "$1" "$2" "${3%%|*}" >> "$ALERT_HISTORY" \
+    || warn "could not record alert transition"
+}
+
 # notify <severity> <message>
+# Return failure to explicit senders. Event recording does not depend on delivery.
 notify() {
-  local sev="$1" msg="$2"
+  local sev="$1" msg="$2" http_status=""
   case "$NOTIFY_METHOD" in
     telegram)
-      if [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] && require_tool curl; then
-        curl -sS --max-time 10 \
-          -d "chat_id=${TG_CHAT}" \
-          --data-urlencode "text=Cerberus ${sev}: ${msg}" \
-          "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" >/dev/null 2>&1 \
-          || warn "telegram notify failed"
-      else
-        warn "NOTIFY_METHOD=telegram but TG_TOKEN/TG_CHAT/curl missing; message: $msg"
+      if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ] || ! require_tool curl; then
+        warn "NOTIFY_METHOD=telegram requires TG_TOKEN, TG_CHAT and curl"
+        return 1
       fi
+      http_status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+        --data-urlencode "chat_id=$TG_CHAT" \
+        --data-urlencode "text=Cerberus ${sev}: ${msg}" \
+        --url "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" 2>/dev/null)" \
+        && [[ "$http_status" == 2[0-9][0-9] ]] && return 0
       ;;
     webhook)
-      if [ -n "$WEBHOOK_URL" ] && require_tool curl; then
-        curl -sS --max-time 10 -H 'Content-Type: application/json' \
-          -d "$(printf '{"text":"Cerberus %s: %s"}' "$sev" "$(printf '%s' "$msg" | sed 's/"/\\"/g')")" \
-          "$WEBHOOK_URL" >/dev/null 2>&1 || warn "webhook notify failed"
-      else
-        warn "NOTIFY_METHOD=webhook but WEBHOOK_URL/curl missing; message: $msg"
+      if [ -z "$WEBHOOK_URL" ] || ! require_tool curl; then
+        warn "NOTIFY_METHOD=webhook requires WEBHOOK_URL and curl"
+        return 1
       fi
+      http_status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+        -H 'Content-Type: application/json' \
+        -d "{\"text\":$(json_escape "Cerberus ${sev}: ${msg}")}" \
+        --url "$WEBHOOK_URL" 2>/dev/null)" \
+        && [[ "$http_status" == 2[0-9][0-9] ]] && return 0
       ;;
     email)
-      if [ -n "$EMAIL_TO" ] && require_tool mail; then
-        printf '%s\n' "$msg" | mail -s "Cerberus $sev alert" "$EMAIL_TO" \
-          || warn "email notify failed"
-      else
-        warn "NOTIFY_METHOD=email but EMAIL_TO/mail missing; message: $msg"
+      if [ -z "$EMAIL_TO" ] || ! require_tool mail; then
+        warn "NOTIFY_METHOD=email requires EMAIL_TO and mail"
+        return 1
       fi
+      printf '%s\n' "$msg" | mail -s "Cerberus $sev alert" -- "$EMAIL_TO" && return 0
       ;;
-    log|*)
+    log)
       log ALERT "$msg"
+      return
+      ;;
+    *)
+      warn "unknown NOTIFY_METHOD; keeping notification in the local log"
+      log ALERT "$msg"
+      return 1
       ;;
   esac
+  warn "$NOTIFY_METHOD notification failed${http_status:+ (HTTP $http_status)}"
+  return 1
 }

@@ -249,6 +249,28 @@ finding), `evidence/`, `quarantine/`, `baseline/`, and `cerberus.log` — a plai
 log that also carries an hourly `heartbeat: N passes, M events total` line so you
 can tell the loop is alive even when nothing fires.
 
+### Notifications and daily digest
+
+Set `NOTIFY_METHOD=telegram` with `TG_TOKEN` and `TG_CHAT`, or
+`NOTIFY_METHOD=webhook` with `WEBHOOK_URL`, in `/etc/eyes-cerberus/cerberus.env`.
+The example also supports email via `EMAIL_TO`. The default `log` writes to
+the local log. Configure the channel before starting the daily timer:
+
+```bash
+sudo cerberus notify-test
+sudo cerberus daily-digest --preview
+sudo systemctl enable --now eyes-cerberus-digest.timer
+```
+
+The test exits with an error when the channel is local-only, incomplete or
+the receiver rejects the message. Restart the running daemon after editing its
+configuration so detector alerts use the new channel. The standalone timer
+runs at 09:00 UTC and catches up once after a missed run. The digest shows the
+daemon state, a fingerprint of the installed signature files, the latest scan's
+open SOFT count, and new SOFT, closed SOFT and HARD counts by category over the
+last 24 hours. A SOFT finding closes when a scan observes that the forget window
+has elapsed. Daily counts use the transition history recorded after the upgrade.
+
 ### Reports
 
 `report` reads `events.jsonl` plus the current state of the host and writes to

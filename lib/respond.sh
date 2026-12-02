@@ -245,15 +245,22 @@ alert_state_load() {
 alert_state_save() {
   [ "$_ALERT_NOW" -gt 0 ] || return 0
   local key seen n=0
+  local -a closed=()
   {
     for key in "${!_ALERT_SEEN[@]}"; do
       seen="${_ALERT_SEEN["$key"]}"
-      [ $(( _ALERT_NOW - seen )) -lt "$_ALERT_FORGET" ] || continue
+      if [ $(( _ALERT_NOW - seen )) -ge "$_ALERT_FORGET" ]; then
+        closed+=("$key")
+        continue
+      fi
       printf '%s\t%s\t%s\t%s\n' "${_ALERT_LAST["$key"]:-0}" "$seen" \
         "${_ALERT_FIRST["$key"]:-$seen}" "$key"
       n=$(( n + 1 ))
     done
-  } > "$ALERT_STATE_FILE.tmp" && mv -f "$ALERT_STATE_FILE.tmp" "$ALERT_STATE_FILE"
+  } > "$ALERT_STATE_FILE.tmp" && mv -f "$ALERT_STATE_FILE.tmp" "$ALERT_STATE_FILE" || return 1
+  for key in "${closed[@]}"; do
+    record_alert_transition "$_ALERT_NOW" closed "$key"
+  done
   _ALERT_OPEN="$n"
 }
 
@@ -277,6 +284,10 @@ alert_should_report() {
     [ $(( _ALERT_NOW - last )) -ge "$repeat" ] || return 1
     _ALERT_SINCE="${_ALERT_FIRST["$key"]:-$last}"
   else
+    if [ -n "$seen" ]; then
+      record_alert_transition "$_ALERT_NOW" closed "$cat"
+    fi
+    record_alert_transition "$_ALERT_NOW" opened "$cat"
     _ALERT_FIRST["$key"]="$_ALERT_NOW"
   fi
   _ALERT_LAST["$key"]="$_ALERT_NOW"

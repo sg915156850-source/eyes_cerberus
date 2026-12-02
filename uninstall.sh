@@ -48,11 +48,13 @@ do_() {
 
 if command -v systemctl >/dev/null 2>&1; then
   say "stopping and disabling the unit"
+  [ ! -e "$UNIT_DIR/eyes-cerberus-digest.timer" ] || do_ systemctl disable --now eyes-cerberus-digest.timer
+  [ ! -e "$UNIT_DIR/eyes-cerberus-digest.service" ] || do_ systemctl stop eyes-cerberus-digest.service
   do_ systemctl disable --now eyes-cerberus.service
 fi
 
 say "removing units"
-for unit in eyes-cerberus.service eyes-cerberus-failure.service; do
+for unit in eyes-cerberus.service eyes-cerberus-failure.service eyes-cerberus-digest.service eyes-cerberus-digest.timer; do
   [ -e "$UNIT_DIR/$unit" ] && do_ rm -f "$UNIT_DIR/$unit"
 done
 command -v systemctl >/dev/null 2>&1 && do_ systemctl daemon-reload

@@ -40,7 +40,7 @@ done
 cp -a "$SRC"/etc/signatures/*.txt "$CONF/signatures/"
 cp -a "$SRC/etc/whitelist.txt"          "$CONF/whitelist.txt"
 cp -a "$SRC/etc/cerberus.env.example"   "$CONF/cerberus.env.example"
-cp -a "$SRC"/systemd/*.service "$UNITS/"
+cp -a "$SRC"/systemd/{*.service,*.timer} "$UNITS/"
 ln -sfn /opt/eyes-cerberus/master.sh "$BUILD/usr/local/sbin/cerberus"
 
 chmod 755 "$CODE/cerberus.sh" "$CODE/master.sh"
@@ -148,6 +148,8 @@ UNIT=eyes-cerberus.service
 [ -d /run/systemd/system ] || exit 0
 case "$1" in
   remove)
+    systemctl disable --now eyes-cerberus-digest.timer >/dev/null 2>&1 || true
+    systemctl stop eyes-cerberus-digest.service >/dev/null 2>&1 || true
     systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
     ;;
   upgrade|failed-upgrade)

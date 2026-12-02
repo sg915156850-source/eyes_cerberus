@@ -112,6 +112,25 @@ if [ -e "$CONF_DIR/whitelist.txt" ]; then
 else
   do_ cp -a "$SRC/etc/whitelist.txt" "$CONF_DIR/whitelist.txt"
 fi
+# Inspect the usual literal assignment without executing shell config during install.
+notify_method=log
+if [ -f "$CONF_DIR/cerberus.env" ]; then
+  assignment='^[[:space:]]*(export[[:space:]]+)?NOTIFY_METHOD=(.*)$'
+  external="^((telegram|webhook|email)|'(telegram|webhook|email)'|\"(telegram|webhook|email)\")([[:space:]]+.*)?$"
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ $assignment ]] || continue
+    if [[ "${BASH_REMATCH[2]}" =~ $external ]]; then
+      notify_method=external
+    else
+      notify_method=log
+    fi
+  done < "$CONF_DIR/cerberus.env"
+fi
+case "$notify_method" in
+  external) ;;
+  *) warn "external notifications require a configured channel in $CONF_DIR/cerberus.env (Telegram, webhook or email); verify with cerberus.sh notify-test" ;;
+esac
+
 if [ -e "$CONF_DIR/cerberus.env" ]; then
   say "  keeping existing cerberus.env"
 else
@@ -149,13 +168,25 @@ do_ chmod 700 "$STATE_DIR/evidence" "$STATE_DIR/quarantine"
 # --- systemd ----------------------------------------------------------------
 say "installing units -> $UNIT_DIR"
 do_ mkdir -p "$UNIT_DIR"
-for unit in eyes-cerberus.service eyes-cerberus-failure.service; do
+for unit in eyes-cerberus.service eyes-cerberus-failure.service eyes-cerberus-digest.service eyes-cerberus-digest.timer; do
   if [ "$DRY" = 1 ]; then
     printf '    would: install %s with paths rewritten to %s\n' "$unit" "$CODE_DIR"
     continue
   fi
   sed -e "s|/opt/eyes-cerberus|$CODE_DIR|g" "$SRC/systemd/$unit" > "$UNIT_DIR/$unit" \
     || die "failed writing $UNIT_DIR/$unit"
+  if [[ "$unit" == *.service ]] && { [ "$CONF_DIR" != /etc/eyes-cerberus ] || [ "$STATE_DIR" != /var/lib/eyes-cerberus ]; }; then
+    # Quote literal paths for systemd's Environment= syntax (including %%).
+    paths=()
+    for path in "$CONF_DIR" "$STATE_DIR"; do
+      path="${path//\\/\\\\}"
+      path="${path//\"/\\\"}"
+      path="${path//%/%%}"
+      paths+=("$path")
+    done
+    printf '\n[Service]\nEnvironment="CERBERUS_CONF_DIR=%s" "CERBERUS_STATE_DIR=%s"\n' "${paths[@]}" \
+      >> "$UNIT_DIR/$unit" || die "failed writing service environment"
+  fi
   chmod 644 "$UNIT_DIR/$unit"
 done
 
