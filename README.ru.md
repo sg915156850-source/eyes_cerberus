@@ -2,13 +2,20 @@
 
 **Что изменилось на сервере? Кто пытался войти по SSH? Когда в последний раз прошла проверка?** Cerberus собирает эти сведения на Linux-сервере, группирует сигналы и подсказывает, что проверить первым.
 
-[English](README.md) · [Что изменилось в v3](CHANGELOG.md) · [Инструкция для администратора](docs/operations.md) · [Безопасность](SECURITY.md)
+[Скачать v3.0.0](https://github.com/sg915156850-source/eyes_cerberus/releases/tag/v3.0.0) · [English](README.md) · [Что изменилось в v3](CHANGELOG.md) · [Инструкция для администратора](docs/operations.md) · [Безопасность](SECURITY.md)
 
 За сканирование отвечает локальная служба systemd. Уведомления в Telegram и помощник в Codex подключаются по желанию. Для работы самого сканера ключи ИИ и отдельный сервер не нужны.
 
 ## Посмотрите на пример без установки
 
-Нужны Git и Python 3.9+. Демонстрация работает с вымышленными событиями во временном каталоге. Она не читает журналы сервера и не требует root.
+Скачайте [демо для Python 3.9+](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/eyes-cerberus-demo-3.0.0.pyz) и [SHA256SUMS](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/SHA256SUMS) в пустую папку. Демонстрация разбирает вымышленные события SSH, ключи и службы. Она работает без root и доступа к сети, не читает журналы сервера и не требует установки библиотек.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS && python3 -I -B eyes-cerberus-demo-3.0.0.pyz
+```
+
+<details>
+<summary>Запуск из исходников с Git</summary>
 
 ```bash
 git clone --branch v3.0.0 https://github.com/sg915156850-source/eyes_cerberus.git
@@ -16,7 +23,11 @@ cd eyes_cerberus
 python3 -I -B examples/demo.py
 ```
 
+</details>
+
 В примере после пяти отказов произошёл успешный вход с того же адреса в ту же учётную запись. Параллельно появился ключ root и изменились две службы. Cerberus объединяет четыре наблюдения в три группы. Первым делом стоит сверить время входа с владельцем учётной записи, затем проверить отпечаток ключа и историю развёртывания служб.
+
+Если демо помогло разобраться в сигналах, поддержите проект звездой на GitHub.
 
 ## Команды владельца
 
@@ -34,12 +45,25 @@ python3 -I -B examples/demo.py
 
 ## Первый запуск
 
-Пример для Debian и Ubuntu. Просмотрите [установщик](install.sh), [настройки](etc/cerberus.env.example) и [сигнатуры](etc/signatures/) до запуска с правами root. Первая активная проверка запоминает состояние системы как эталон. Если есть подозрение на взлом, сначала проверьте сервер независимо.
+Пример для Debian и Ubuntu с systemd. Выберите один способ установки. Просмотрите [установщик](install.sh), [настройки](etc/cerberus.env.example) и [сигнатуры](etc/signatures/) до запуска с правами root. Первая активная проверка запоминает состояние системы как эталон. Если есть подозрение на взлом, сначала проверьте сервер независимо.
+
+**Готовый пакет.** Скачайте [пакет .deb](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/eyes-cerberus_3.0.0_all.deb) и [SHA256SUMS](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/SHA256SUMS) в пустую папку. При первой установке служба останется остановленной.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./eyes-cerberus_3.0.0_all.deb
+```
+
+**Из исходников.** В каталоге репозитория выполните
 
 ```bash
 sudo apt-get install bash coreutils procps iproute2 iptables python3 openssh-client curl jq
 ./install.sh --dry-run
 sudo ./install.sh
+```
+
+**После установки любым способом** проверьте настройки и запустите службу.
+
+```bash
 sudoedit /etc/eyes-cerberus/cerberus.env
 sudo cerberus dryscan
 sudo systemctl enable --now eyes-cerberus.service

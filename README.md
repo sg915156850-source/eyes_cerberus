@@ -2,19 +2,28 @@
 
 **See what changed on a Linux server, which SSH connections deserve a closer look, and whether monitoring is still working.**
 
-[По-русски](README.ru.md) · [Changes in v3](CHANGELOG.md) · [Security policy](SECURITY.md) · [MIT license](LICENSE)
+[Download v3.0.0](https://github.com/sg915156850-source/eyes_cerberus/releases/tag/v3.0.0) · [По-русски](README.ru.md) · [Changes in v3](CHANGELOG.md) · [Security policy](SECURITY.md) · [MIT license](LICENSE)
 
 Eyes Cerberus runs on one host under systemd. It checks processes, files, sockets and persistence settings against local rules and a baseline. Start with a terminal. Add a private Telegram bot for alerts or connect Codex over a local, read-only MCP interface. The scanner runs independently of both.
 
 ## Try it without root
 
-Run the same SSH correlation and prioritization code used on a server against synthetic records. The demo needs Git and Python 3.9+. It uses a temporary directory, makes no connections and reads no host logs.
+Download the [Python 3.9+ demo](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/eyes-cerberus-demo-3.0.0.pyz) and [SHA256SUMS](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/SHA256SUMS) into an empty directory. Run the same SSH correlation and prioritization code used on a server against synthetic records. The demo needs no third-party packages, makes no connections and reads no host logs.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS && python3 -I -B eyes-cerberus-demo-3.0.0.pyz
+```
+
+<details>
+<summary>Run from source with Git</summary>
 
 ```bash
 git clone --branch v3.0.0 https://github.com/sg915156850-source/eyes_cerberus.git
 cd eyes_cerberus
 python3 -I -B examples/demo.py
 ```
+
+</details>
 
 ```text
 Synthetic data | 4 observations in 3 groups
@@ -26,6 +35,8 @@ Verify the session with the account owner. The peer may be a relay.
 ```
 
 A successful login after failures can be the owner remembering a password. Cerberus records the time, the result and the peer SSH saw. A VPN, NAT gateway or relay can sit between the server and the person. No probes or counterattacks are sent to the peer.
+
+If the demo helped you decide what to check first, consider starring the project on GitHub.
 
 ## What to check first
 
@@ -43,15 +54,27 @@ A successful login after failures can be the owner remembering a password. Cerbe
 
 ## Install on a Linux host
 
-Use a trusted checkout. Review the installer, [configuration](etc/cerberus.env.example) and [signatures](etc/signatures/) before starting a root daemon. The first active scan records what is already present as a reference. Check a potentially compromised host independently before trusting that snapshot.
+Choose one installation method. Review the [installer](install.sh), [configuration](etc/cerberus.env.example) and [signatures](etc/signatures/) before starting a root daemon. The first active scan records what is already present as a reference. Check a potentially compromised host independently before trusting that snapshot.
 
 The core needs Bash 4.4+, GNU userland, procps, iproute2 and systemd. Use Python 3.9+ for the v3 views, SSH correlation and Telegram, OpenSSH client tools for key fingerprints, curl for notifications and jq for period reports. Automatic network containment uses iptables.
 
+**Debian or Ubuntu package.** Download the [.deb package](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/eyes-cerberus_3.0.0_all.deb) and [SHA256SUMS](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/SHA256SUMS) into an empty directory. First installation leaves the service stopped for review.
+
 ```bash
-# Debian / Ubuntu
+sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./eyes-cerberus_3.0.0_all.deb
+```
+
+**From source on Debian or Ubuntu.** In a trusted checkout, run
+
+```bash
 sudo apt-get install bash coreutils procps iproute2 iptables python3 openssh-client curl jq
 ./install.sh --dry-run
 sudo ./install.sh
+```
+
+**After either installation**, review the settings and start the service.
+
+```bash
 sudoedit /etc/eyes-cerberus/cerberus.env
 sudo cerberus dryscan
 sudo systemctl enable --now eyes-cerberus.service
@@ -63,7 +86,7 @@ After the first pass, run `sudo cerberus doctor` and `sudo cerberus triage`. A f
 
 **Upgrading from v2** — back up the installed code, configuration and state, then use the same installation method. For a script install, run `sudo ./install.sh` and restart the running daemon and any active Telegram listener. Existing config, signatures and baseline are retained. Verify `AUTO_RESPONSE` explicitly. The first v3 pass adds a separate local-bind reference without accepting unrelated changes. Restart your MCP client to refresh its tool list. See the [migration notes](CHANGELOG.md).
 
-To build a Debian package from the checkout, run `make deb` and install `dist/eyes-cerberus_3.0.0_all.deb` with apt. First installation leaves the service stopped for review.
+To build a Debian package from the checkout, run `make deb` and install `dist/eyes-cerberus_3.0.0_all.deb` with apt.
 
 ## How decisions are made
 
