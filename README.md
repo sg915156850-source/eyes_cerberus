@@ -1,4 +1,6 @@
-# Eyes Cerberus 3
+# Eyes Cerberus 3.1 · preview
+
+The published package and downloadable demo below are **3.0.0**. Features marked 3.1 require this source checkout.
 
 **See what changed on a Linux server, which SSH connections deserve a closer look, and whether monitoring is still working.**
 
@@ -6,7 +8,23 @@
 
 Eyes Cerberus runs on one host under systemd. It checks processes, files, sockets and persistence settings against local rules and a baseline. Start with a terminal. Add a private Telegram bot for alerts or connect Codex over a local, read-only MCP interface. The scanner runs independently of both.
 
-## Try it without root
+## Review one change in 3.1
+
+In a 3.1 checkout, try the [interactive offline example](examples/review_demo.py) on Linux with Python 3.9+. Open the generated file in a browser. The example runs the SSH parser and review queue on synthetic records. Approvals in this page stay inside the tab.
+
+```bash
+python3 -I -B examples/review_demo.py --html > review.html
+```
+
+![Offline incident review with an SSH login, a root key observation and two service changes](docs/review-preview.png)
+
+After starting the **3.1** daemon, run `sudo cerberus doctor --wait 60` and `sudo cerberus open`. Inspect one entry with `sudo cerberus open ID`. The private Telegram command `/open` shows the same queue with buttons. An SSH login and a root key entry first seen within the following 15 minutes link to each other. Timing alone cannot establish who added the key.
+
+Once you have independently verified the change, `sudo cerberus accept ID --reason verified` records a decision about that exact service state or root key line. Confirm root keys locally after checking the fingerprint **and options**. Other observations stay open. The next observed absence retires that decision. See [review limits and audit history](docs/operations.md#individual-review-in-31).
+
+Telegram approvals for service states and direct API explanations are separate, optional settings. Both default to off. The default Codex button prepares a request for your local MCP client. [Setup and data sent](docs/operations.md#telegram-review-and-optional-ai).
+
+## Try 3.0.0 without root
 
 Download the [Python 3.9+ demo](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/eyes-cerberus-demo-3.0.0.pyz) and [SHA256SUMS](https://github.com/sg915156850-source/eyes_cerberus/releases/download/v3.0.0/SHA256SUMS) into an empty directory. Run the same SSH correlation and prioritization code used on a server against synthetic records. The demo needs no third-party packages, makes no connections and reads no host logs.
 
@@ -86,7 +104,7 @@ After the first pass, run `sudo cerberus doctor` and `sudo cerberus triage`. A f
 
 **Upgrading from v2** — back up the installed code, configuration and state, then use the same installation method. For a script install, run `sudo ./install.sh` and restart the running daemon and any active Telegram listener. Existing config, signatures and baseline are retained. Verify `AUTO_RESPONSE` explicitly. The first v3 pass adds a separate local-bind reference without accepting unrelated changes. Restart your MCP client to refresh its tool list. See the [migration notes](CHANGELOG.md).
 
-To build a Debian package from the checkout, run `make deb` and install `dist/eyes-cerberus_3.0.0_all.deb` with apt.
+To build a Debian package from the checkout, run `make deb` and install `dist/eyes-cerberus_3.1.0_all.deb` with apt.
 
 ## How decisions are made
 
@@ -117,7 +135,7 @@ sudo systemctl enable --now eyes-cerberus-digest.timer
 sudo systemctl enable --now eyes-cerberus-telegram.service
 ```
 
-The digest is scheduled for 09:00 UTC. In Telegram, HARD events and accepted SSH logins after repeated failures prompt immediate alerts when allowed by `NOTIFY_MIN_SEVERITY`. Other SOFT events go into the digest by default. Enable the timer or set `TG_SOFT_DIGEST_ONLY=0` to receive each eligible observation. Use one polling listener per bot, with no Telegram webhook. The bot checks both sender and chat. Its replies use fixed local queries. Asking for `/sources` sends observed peer IPs to that private chat through Telegram.
+The digest is scheduled for 09:00 UTC. In Telegram, HARD events and accepted SSH logins after repeated failures prompt immediate alerts when allowed by `NOTIFY_MIN_SEVERITY`. Other SOFT events go into the digest by default. Enable the timer or set `TG_SOFT_DIGEST_ONLY=0` to receive each eligible observation. Use one polling listener per bot, with no Telegram webhook. The bot checks both sender and chat. Default queries run locally. Asking for `/sources` sends observed peer IPs to that private chat through Telegram.
 
 ## Connect Codex
 
@@ -142,6 +160,7 @@ Start a new Codex session and try this request.
 | Tools | Result |
 |---|---|
 | `monitor_health`, `server_status` | Version, heartbeat, response mode, SSH availability, disk, load and memory |
+| `review_findings(finding_id, offset)` · 3.1 | Ten observations or one ID, with nearby SSH and key times |
 | `incident_triage(limit)` | Ranked groups, timing, current bind scope and recent HARD events |
 | `ssh_activity` | Attempts, accepted logins and correlations with stable peer references |
 | `alert_totals`, `recent_alerts(limit)` | Transition counts and recent sanitized events |

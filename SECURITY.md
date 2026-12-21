@@ -12,6 +12,12 @@ Python environment and executable tree as privileged if launched by root.
 Report untrusted text reaching model context, raw credential exposure and
 unauthorized Telegram replies privately. See [data boundaries](docs/operations.md).
 
+In 3.1 the optional Telegram review setting allows the configured owner to
+mark a service state as expected after a separate confirmation. Direct AI
+requests require independent opt-in and may be billed. Both are disabled by
+default. Treat Telegram access and the API key as sensitive. Report any
+cross-user action, incorrect suppression or data disclosure privately.
+
 ## Reporting
 
 Use GitHub's private vulnerability reporting: the "Security" tab on this repo

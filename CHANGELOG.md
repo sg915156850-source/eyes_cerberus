@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.0 — Unreleased
+
+- Wait for a completed scan with `doctor --wait`. The startup view keeps incomplete checks visible.
+- Inspect individual observations with `open` and review one exact unit state or key line with `accept`. Keep unrelated observations open.
+- Link SSH login times with nearby root key observations in CLI, private Telegram and the new read-only MCP tool `review_findings`.
+- Try the offline bilingual review demo from the checkout. Telegram unit approvals and direct OpenAI API requests are separate opt-ins, disabled by default.
+- Keep a review queue even when repeat suppression is disabled. Preserve literal persistence details for matching.
+
 ## 3.0.0 — 2026-12-21
 
 ### New

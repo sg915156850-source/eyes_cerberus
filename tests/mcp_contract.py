@@ -35,7 +35,7 @@ async def check(path, state):
         tools = (await session.list_tools()).tools
         assert {t.name for t in tools} == {
             "server_status", "service_status", "alert_totals", "recent_alerts",
-            "monitor_health", "incident_triage", "ssh_activity",
+            "monitor_health", "incident_triage", "ssh_activity", "review_findings",
         }
         results = {}
         for tool in tools:
@@ -47,16 +47,20 @@ async def check(path, state):
             text = result.model_dump_json()
             assert "PRIVATE-DATA" not in text and "192.0.2.3" not in text
             results[tool.name] = result.structured_content
+        item = results["review_findings"]["items"][0]
+        detail = await session.call_tool("review_findings", {"finding_id": item["id"]})
+        assert detail.structured_content["items"] == [item] and "PRIVATE-DATA" not in detail.model_dump_json()
         assert results["incident_triage"]["groups"][0]["surface"] == "root_authorized_keys"
         assert results["ssh_activity"]["peers"][0]["peer_ref"] == results["recent_alerts"]["result"][0]["peer_ref"]
         assert not (await session.call_tool("service_status", {"service": "web"})).is_error
         for name, args in [
+            ("review_findings", {"offset": -1}), ("review_findings", {"finding_id": "invalid"}),
             ("incident_triage", {"limit": 21}), ("recent_alerts", {"limit": True}),
             ("service_status", {"service": "unconfigured"}), ("service_status", {"service": "--help"}),
         ]:
             assert (await session.call_tool(name, args)).is_error
         assert (await session.get_prompt("security_brief")).messages
-        print("MCP OK: 7 read-only tools, security_brief, structured results, redaction and input checks")
+        print("MCP OK: 8 read-only tools, security_brief, structured results, redaction and input checks")
 
 
 if __name__ == "__main__":

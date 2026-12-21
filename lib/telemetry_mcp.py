@@ -12,6 +12,7 @@ from pydantic import Field
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from telemetry import SERVICES, STATE, doctor, host_snapshot, service_snapshot
+from review import queue, ReviewError
 from observations import alert_summary, recent_events, ssh_sources, triage
 
 state = Path(os.environ.get("CERBERUS_STATE_DIR", STATE))
@@ -68,11 +69,23 @@ def ssh_activity() -> dict[str, Any]:
     return ssh_sources(state)
 
 
+@server.tool(annotations=read_only)
+def review_findings(
+    finding_id: Annotated[str, Field(pattern="^[0-9a-f]{20}$")] | None = None,
+    offset: Annotated[int, Field(ge=0, le=100000, strict=True)] = 0,
+) -> dict[str, Any]:
+    """List 10 redacted observations or inspect one ID. Nearby SSH/key times are not causation."""
+    try:
+        return queue(state, finding_id, offset=offset)
+    except ReviewError:
+        return {"state_status": "unavailable", "items": []}
+
+
 @server.prompt()
 def security_brief() -> str:
     """Prepare a short owner briefing without changing the host."""
     return (
-        "Use monitor_health, alert_totals, incident_triage and ssh_activity for this host. "
+        "Use monitor_health, alert_totals, incident_triage, review_findings and ssh_activity for this host. "
         "State coverage gaps and UTC times first. Distinguish recent HARD detections from open "
         "observations, failed logins from successful ones and observed peers from identities. "
         "Give the three most important checks and reasons in my language. Do not run shell commands, "

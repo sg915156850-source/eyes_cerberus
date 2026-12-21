@@ -222,6 +222,11 @@ _ALERT_OPEN=0
 # finding from one pass to the next. PIDs and fds change whenever the same
 # service restarts, CPU figures on every sample.
 _alert_key() {
+  # Never collapse literal key options, comments or service names.
+  if [ "$1" = persistence ]; then
+    _ALERT_KEY="persistence|$2"
+    return
+  fi
   # Match bursts across overlapping windows even as their counts grow.
   if [ "$1" = ssh_burst ]; then
     _ALERT_KEY="ssh_burst|${2%% *}"
@@ -292,7 +297,7 @@ alert_should_report() {
   _ALERT_SINCE=""
   [ "$sev" = "HARD" ] && return 0
   local repeat="${ALERT_REPEAT_SECONDS:-86400}"
-  [ "$repeat" -gt 0 ] 2>/dev/null || return 0      # 0 = every pass, as in v2.1.0
+  [ "$repeat" -gt 0 ] 2>/dev/null || repeat=0
   [ "$_ALERT_NOW" -gt 0 ] || _alert_clock
 
   _alert_key "$cat" "$detail"
@@ -352,7 +357,12 @@ handle_finding() {
   esac
   [ -n "$ev" ] && detail="$detail [evidence: $ev]"
 
-  emit_event "$sev" "$cat" "${pid:--}" "$detail"
+  local review_id=""
+  if [ "$NOTIFY_METHOD" = telegram ] && [ "$cat" = ssh_login_after_failures ]; then
+    review_id="$(printf '%s\0%s\0%s' "${_ALERT_FIRST["$_ALERT_KEY"]}" "$cat" "${_ALERT_KEY#*|}" | sha256sum)"
+    review_id="${review_id:0:20}"
+  fi
+  emit_event "$sev" "$cat" "${pid:--}" "$detail" "$review_id"
 
   # ---- SOFT: nothing else ----
   if [ "$sev" != "HARD" ]; then

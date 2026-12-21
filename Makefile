@@ -37,7 +37,7 @@ lint:
 test:
 	@command -v bats >/dev/null || { echo "bats not installed"; exit 1; }
 	bats tests
-	python3 -I -B tests/test_observations.py
+	python3 -I -B -m unittest discover -s tests -p 'test_*.py'
 
 check: lint test
 

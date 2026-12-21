@@ -74,7 +74,7 @@ jobs:
         timeout-minutes: 10
         run: |
           bats tests
-          python3 -I -B tests/test_observations.py
+          python3 -I -B -m unittest discover -s tests -p 'test_*.py'
 
   package:
     name: build and install the .deb

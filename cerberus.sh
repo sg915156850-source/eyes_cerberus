@@ -45,7 +45,20 @@ source "$_dir/lib/digest.sh"
 # shellcheck source=lib/sshharden.sh
 source "$_dir/lib/sshharden.sh"
 
-VERSION="3.0.0"
+VERSION="3.1.0"
+
+# Serialize changes to alert_state.tsv and the reviewed baseline with accept.
+# The shared directory descriptor is closed at the end of each pass.
+with_state_lock() {
+  if command -v flock >/dev/null 2>&1; then
+    {
+      flock -w 30 8 || { err "state busy"; return 1; }
+      "$@"
+    } 8<"$STATE_DIR"
+  else
+    "$@"
+  fi
+}
 
 one_pass() {
   local act="$1"   # act | noact
@@ -88,7 +101,10 @@ cmd_run() {
   # the host looks defended and is not.
   check_config_perms || { err "refusing to start"; exit 1; }
   [ "$AUTO_RESPONSE" = 1 ] && apply_c2_firewall
-  baseline_diff >/dev/null 2>&1 || true   # seed baseline on first ever run
+  printf '%s\t%s\n' "$$" "$(date +%s)" > "$STATE_DIR/starting" || warn "startup marker unavailable"
+  if [ ! -f "$BASELINE_DIR/units" ] && state_writable; then
+    with_state_lock baseline_build || warn "could not seed baseline"
+  fi
   trap 'info "Eyes Cerberus stopping"; exit 0' TERM INT
   export CERBERUS_PASS=0
   local hb_every=$(( 3600 / (SENSOR_INTERVAL > 0 ? SENSOR_INTERVAL : 30) ))
@@ -107,11 +123,12 @@ cmd_run() {
           "config or signatures became writable by someone other than root -- auto-response disabled for this run"
       fi
     fi
-    if one_pass act; then
+    if with_state_lock one_pass act; then
       # Report completed daemon passes independently of detections or manual scans.
       printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${EPOCHSECONDS:-$(date +%s)}" "$VERSION" \
         "$SENSOR_INTERVAL" "$AUTO_RESPONSE" "$DRY_RUN" "$DETECT_SSH" > "$STATE_DIR/heartbeat.tmp" \
-        && mv -f "$STATE_DIR/heartbeat.tmp" "$STATE_DIR/heartbeat" || warn "heartbeat unavailable"
+        && mv -f "$STATE_DIR/heartbeat.tmp" "$STATE_DIR/heartbeat" \
+        && { [ ! -e "$STATE_DIR/starting" ] || rm -f "$STATE_DIR/starting"; } || warn "heartbeat unavailable"
     else
       warn "detector pass returned $?"
     fi
@@ -158,13 +175,18 @@ cmd_quarantine() {
 case "${1:-run}" in
   run)      cmd_run ;;
   scan)     check_config_perms || { err "refusing to act on an untrusted config"; exit 1; }
-            info "manual scan"; one_pass act ;;
+            info "manual scan"; with_state_lock one_pass act ;;
   # dryscan takes no action, so a bad config cannot be turned against the host
   # here -- say so and carry on, since this is the command you reach for while
   # fixing exactly that kind of problem.
   dryscan)  check_config_perms || warn "continuing anyway: dryscan changes nothing"
             CERBERUS_DRY_RUN=1 DRY_RUN=1 one_pass noact ;;
-  baseline) baseline_build ;;
+  baseline) with_state_lock baseline_build ;;
+  open|accept)
+    require_tool python3 || exit 1
+    if [ "$1" = accept ]; then check_config_perms || exit 1; fi
+    DRY_RUN="$DRY_RUN" ROOT_AUTHORIZED_KEYS="$ROOT_AUTHORIZED_KEYS" \
+      exec python3 -I -B "$_dir/lib/review.py" "$STATE_DIR" "$@" ;;
   keys) key_review ;;
   notify-failure) cmd_notify_failure ;;
   notify-test)
@@ -187,6 +209,7 @@ case "${1:-run}" in
       exit 1
     fi
     require_tool python3 || exit 1
+    TG_ALLOW_ACCEPT="$TG_ALLOW_ACCEPT" TG_AI_MODEL="$TG_AI_MODEL" DRY_RUN="$DRY_RUN" \
     TG_TOKEN="$TG_TOKEN" TG_CHAT="$TG_CHAT" CERBERUS_CONF_DIR="$ETC_DIR" CERBERUS_STATE_DIR="$STATE_DIR" \
       exec python3 -I -u "$_dir/lib/telegram_poll.py" "$STATE_DIR"
     ;;
@@ -205,12 +228,14 @@ Usage: $0 {run|scan|dryscan|baseline|version}
   baseline  rebuild persistence baseline from current host state
   notify-test    send a test message through the configured notification channel
   keys   compare root SSH key fingerprints against the reference
+  open [ID] [--json]   inspect open findings and nearby SSH/key observations
+  accept ID --reason deployment|maintenance|verified   review one unit state or key entry
   triage [--json]   prioritised open changes and recent HARD findings
   sources [--json]  SSH peers seen in the last observation window
-  doctor [--json]   monitor health, freshness and response mode
+  doctor [--wait SECONDS] [--json]   monitor health, freshness and response mode
   daily-digest [--preview|--telegram-preview]
             send the daily summary or print it locally
-  telegram-poll  answer read-only questions for the configured private Telegram chat
+  telegram-poll  answer questions in the configured private Telegram chat
   notify-failure  emit a "daemon is down" alert (used by OnFailure=)
   quarantine [list|restore <id>]
             review what was contained, or put a file back

@@ -6,6 +6,7 @@ state/
 
 # Local config (may contain a Telegram token / webhook URL).
 etc/cerberus.env
+etc/openai.key
 etc/services.tsv
 
 # Build output (make deb).

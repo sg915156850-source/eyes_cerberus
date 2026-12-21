@@ -152,7 +152,7 @@ case "${1:-status}" in
     ;;
   restore) shift; cmd_restore "$@" ;;
   digest)  cmd_digest "${2:-1}" ;;
-  notify-test|daily-digest|triage|sources|doctor|keys|version|ssh|update-sigs) exec "$ROOT/cerberus.sh" "$@" ;;
+  notify-test|daily-digest|open|accept|triage|sources|doctor|keys|version|ssh|update-sigs) exec "$ROOT/cerberus.sh" "$@" ;;
   report)  shift; exec "$ROOT/cerberus.sh" report "${1:-7}" "${2:-html}" ;;
   logs)    exec journalctl -u "$UNIT" -n "${2:-100}" --no-pager ;;
   help|*)
@@ -170,9 +170,11 @@ Usage: $0 <command>
   digest [days]  summarise state/events.jsonl (default 1 day)
   version        show the installed version
   keys           compare root SSH key fingerprints locally
+  open [ID] [--json]   inspect open findings and nearby SSH/key observations
+  accept ID --reason deployment|maintenance|verified   review one unit state or key entry
   triage [--json]   prioritised open changes and recent HARD findings
   sources [--json]  local SSH peer summary
-  doctor [--json]   monitor health, last pass and response mode
+  doctor [--wait SECONDS] [--json]   monitor health, last pass and response mode
   notify-test    send a test notification
   daily-digest [--preview]  send or preview the daily summary
   report [days] [html|json]

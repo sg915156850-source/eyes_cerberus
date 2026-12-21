@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -145,6 +146,31 @@ def explain_event(event):
     return "Это наблюдение для проверки владельцем."
 
 
+def _starting(state, service):
+    # A missing heartbeat alone is not evidence that a service just started.
+    if service not in ("active", "activating"):
+        return False
+    try:
+        with (state / "starting").open("rb") as stream:
+            pid, started = stream.read(64).split()
+        return (pid.isdigit() and 0 <= time.time() - int(started) <= 120
+                and Path("/proc", pid.decode("ascii")).is_dir())
+    except (ValueError, OSError):
+        return False
+
+
+def wait_for_pass(state, seconds):
+    deadline = time.monotonic() + seconds
+    while True:
+        result = doctor(state)
+        remaining = deadline - time.monotonic()
+        pending = result["phase"] == "starting" or (
+            result.get("service") in ("active", "activating") and result["monitor"]["heartbeat"] == "unavailable")
+        if not pending or remaining <= 0:
+            return result
+        time.sleep(min(1, remaining))
+
+
 def doctor(state):
     service, sensor = service_snapshot("cerberus"), sensor_health(state)
     ssh = ssh_sources(state)["status"]
@@ -157,16 +183,35 @@ def doctor(state):
         issues.append("ssh_" + ssh)
     if open_rows(state)[1] != "ok":
         issues.append("incomplete_alert_state")
-    return dict(service=service["status"], monitor=sensor, ssh=ssh, issues=issues)
+    phase = "degraded" if issues else "ready"
+    if _starting(state, service["status"]):
+        phase = "starting"
+        issues.append("first_pass_pending")
+    elif (state / "starting").exists():
+        phase = "degraded"
+        issues.append("startup_incomplete")
+    return dict(service=service["status"], monitor=sensor, ssh=ssh, issues=issues, phase=phase)
 
 
 def doctor_text(data):
+    if data.get("phase") == "starting":
+        return ("Cerberus запускается. Ожидается первый завершённый проход после старта.\n"
+                "Пока нет подтверждения работы мониторинга. Повторите /doctor или "
+                "выполните sudo cerberus doctor --wait 60.")
     monitor = data["monitor"]
     lines = [f"Cerberus {monitor.get('version', '?')} · {data['service']} · {monitor['heartbeat']}",
              f"Последний проход {monitor.get('last_pass_utc', 'неизвестен')}",
              f"Режим {monitor.get('response_mode', '?')} · SSH {data['ssh']}"]
     if data["issues"]:
         lines.append("Проверьте " + ", ".join(data["issues"]))
+        if data["service"] != "active":
+            lines.append("Проверьте состояние службы · systemctl status eyes-cerberus.service")
+        elif monitor["heartbeat"] != "fresh" or "startup_incomplete" in data["issues"]:
+            lines.append("Нет подтверждения нового прохода. Проверьте журнал eyes-cerberus.service.")
+        if data["ssh"] in ("unavailable", "stale"):
+            lines.append("Сведения о входах неполные. Проверьте доступность журнала OpenSSH.")
+    elif data.get("phase") == "ready":
+        lines.append("Проход завершён. Откройте /open или sudo cerberus open для разбора наблюдений.")
     return "\n".join(lines)
 
 
@@ -218,6 +263,8 @@ def main():
     if len(sys.argv) >= 3 and sys.argv[1] in ("triage", "sources", "doctor"):
         parser = argparse.ArgumentParser()
         parser.add_argument("--json", action="store_true")
+        if sys.argv[1] == "doctor":
+            parser.add_argument("--wait", type=int, default=0, metavar="SECONDS")
         args = parser.parse_args(sys.argv[3:])
         state = Path(sys.argv[2])
         cmd = sys.argv[1]
@@ -226,14 +273,21 @@ def main():
         elif cmd == "sources":
             data, formatter = ssh_sources(state, reveal=True), sources_text
         else:
-            data, formatter = doctor(state), doctor_text
+            if not 0 <= args.wait <= 300:
+                parser.error("--wait must be between 0 and 300 seconds")
+            data, formatter = wait_for_pass(state, args.wait), doctor_text
         print(json.dumps(data, ensure_ascii=False) if args.json else formatter(data))
         if cmd == "doctor" and data["issues"]:
             raise SystemExit(1)
     elif len(sys.argv) == 3 and sys.argv[1] == "status":
         print(status_text(Path(sys.argv[2])))
     elif len(sys.argv) == 5 and sys.argv[1] == "alert" and sys.argv[2] in ("SOFT", "HARD"):
-        event = event_snapshot(*sys.argv[2:], sys.stdin.read(8192))
+        detail = sys.stdin.read(8192)
+        event = event_snapshot(*sys.argv[2:], detail)
+        if event["category"] == "ssh_login_after_failures":
+            count = re.search(r" failures=([0-9]{1,5})(?: |$)", detail)
+            if count:
+                event["title"] += f" · отказов {count[1]}"
         print(f"{event_text(event)}\n{explain_event(event)}\nПодробнее: /alerts")
     else:
         raise SystemExit("usage: telemetry.py status STATE | alert SEVERITY CATEGORY TIMESTAMP")

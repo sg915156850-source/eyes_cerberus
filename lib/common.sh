@@ -98,6 +98,11 @@ DRY_RUN=0
 NOTIFY_METHOD=log
 NOTIFY_MIN_SEVERITY=SOFT
 TG_SOFT_DIGEST_ONLY=1
+# Optional owner-only two-step approval of one unit state (no key approvals).
+TG_ALLOW_ACCEPT=0
+# Optional on-demand OpenAI Responses API model. Empty keeps the Codex handoff.
+# Requires a private openai.key in the config directory. API charges may apply.
+TG_AI_MODEL=""
 ALERT_REPEAT_SECONDS=86400
 ALERT_FORGET_SECONDS=3600
 LOG_MAX_BYTES=10485760
@@ -320,7 +325,7 @@ emit_event() {
       local formatted
       formatted="$(printf '%s' "${detail:0:8192}" | python3 -I "$CERBERUS_ROOT/lib/telemetry.py" alert "$sev" "$cat" "$ts" 2>/dev/null)" \
         || formatted="Eyes Cerberus обнаружил событие ($sev). Подробнее в /status"
-      notify "$sev" "$formatted" plain || true
+      notify "$sev" "$formatted" plain "${5:-}" || true
     else
       case "$NOTIFY_METHOD" in
         webhook|email) notify "$sev" "[$sev/$cat] $ts — review local Cerberus events" || true ;;
@@ -347,13 +352,19 @@ notify() {
         warn "NOTIFY_METHOD=telegram requires TG_TOKEN, TG_CHAT and curl"
         return 1
       fi
+      local -a keyboard=()
+      if [[ "${4:-}" =~ ^[0-9a-f]{20}$ && "$TG_CHAT" =~ ^[1-9][0-9]*$ ]]; then
+        local markup
+        printf -v markup '{"inline_keyboard":[[{"text":"Разобрать вход","callback_data":"view:%s"}]]}' "$4"
+        keyboard=(--data-urlencode "reply_markup=$markup")
+      fi
       telegram_text="$msg"
       [ "${3:-}" = plain ] || telegram_text="Cerberus ${sev}: ${msg}"
       # Keep the bot URL and chat ID out of the system-wide process list.
       [[ "$TG_TOKEN" =~ ^[a-zA-Z0-9_:.-]+$ && "$TG_CHAT" =~ ^[a-zA-Z0-9_@.-]+$ ]] || return 1
       http_status="$(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\ndata-urlencode = "chat_id=%s"\n' \
         "$TG_TOKEN" "$TG_CHAT" | curl -q -sS --max-time 10 -o /dev/null -w '%{http_code}' \
-        --data-urlencode "text=$telegram_text" --config - 2>/dev/null)" \
+        --data-urlencode "text=$telegram_text" "${keyboard[@]}" --config - 2>/dev/null)" \
         && [[ "$http_status" == 2[0-9][0-9] ]] && return 0
       ;;
     webhook)

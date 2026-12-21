@@ -247,6 +247,15 @@ baseline_diff() {
   local cur; cur="$(mktemp -d)"
   _baseline_capture "$cur"
 
+  # Reviewed rows are a separate layer. Filter this temporary snapshot only,
+  # retiring an approval when the detector observes that the exact row is gone.
+  if [ -f "$BASELINE_DIR/reviewed.json" ]; then
+    local -a dry=()
+    state_writable || dry+=(--dry-run)
+    python3 -I -B "$CERBERUS_ROOT/lib/review.py" "$STATE_DIR" reconcile "$cur" "${dry[@]}" \
+      || warn "could not apply all review decisions"
+  fi
+
   local recorded="" seeded=0
   [ -f "$BASELINE_DIR/.categories" ] && \
     recorded=" $(tr '\n' ' ' < "$BASELINE_DIR/.categories") "
@@ -263,7 +272,7 @@ baseline_diff() {
     fi
     while IFS= read -r line; do
       [ -n "$line" ] || continue
-      grep -qxF "$line" "$BASELINE_DIR/$name" || \
+      grep -qxF -- "$line" "$BASELINE_DIR/$name" || \
         echo "SOFT|persistence|-|new in ${name}: ${line}"
     done < <(comm -13 <(sort "$BASELINE_DIR/$name") <(sort "$cur/$name"))
   done

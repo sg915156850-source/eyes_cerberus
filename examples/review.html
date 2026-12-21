@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Eyes Cerberus 3.1 · Incident review</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#112f36;--muted:#516b72;--line:#d5e0df;--green:#006451;--pale:#e5f6ef}
+body{margin:0;color:var(--ink);background:#f3f7f6;font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+.wrap{width:min(1120px,93%);margin:auto}
+header{background:#102e36;color:white}
+nav,.brand,.controls,.flex,.event,.actions{display:flex;align-items:center}
+nav,.flex{justify-content:space-between}
+nav{height:66px}
+.brand{font-size:19px;font-weight:650;gap:12px;letter-spacing:-.6px}
+.brand span{font-size:14px;color:#8ce5c8;letter-spacing:.25px}
+.controls{gap:12px}
+button{color:inherit;font:inherit;cursor:pointer;background:#fff;border:1px solid #c8d6d5;border-radius:9px;padding:10px 15px;font-size:14px;font-weight:600;transition:background .12s}
+button:hover{background:#edf5f1}
+button:focus-visible{outline:3px solid #4d9dd9;outline-offset:2px}
+nav button{background:transparent;color:#cdede3;padding:6px 11px;border-color:#587575}
+nav button:hover{background:#27505a}
+h1,h2,h3,p{margin:0}
+.intro{margin:34px 0 25px}
+.eyebrow{font-size:12px;letter-spacing:1.55px;font-weight:700;color:var(--green);text-transform:uppercase}
+h1{font-size:clamp(28px,3vw,38px);letter-spacing:-1.3px;line-height:1.2;margin:7px 0}
+p,small,footer{color:var(--muted)}
+main{display:grid;grid-template-columns:1fr 1.15fr;gap:20px;align-items:start}
+section,article{background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 4px #102e3603}
+section{overflow:hidden}
+.flex{padding:21px 23px}
+h2{font-size:19px;letter-spacing:-.4px}
+#count{font-size:13px;font-weight:650;border-radius:18px;padding:4px 11px;background:#eef3f3}
+.event{width:100%;text-align:left;gap:15px;position:relative;padding:20px 22px;min-height:88px;border-radius:0;border:0;border-top:1px solid #e6edec}
+.event:focus-visible{outline-offset:-3px}
+.event[aria-pressed=true]{background:#eaf7f2;box-shadow:inset 4px 0 0 #087961}
+.event b{font-size:15px;display:block;font-weight:620;line-height:1.35;overflow-wrap:anywhere}
+.event small{font-weight:400;font-size:13px;display:block;margin-top:3px}
+.spacer{flex:1}
+time{font:13px ui-monospace,monospace;color:#34535a;font-variant-numeric:tabular-nums}
+.dot{width:10px;height:10px;border-radius:50%;background:currentColor;flex-shrink:0;box-shadow:0 0 0 4px var(--tint)}
+.urgent{color:#aa3c28;--tint:#ffebe5}.review{color:#975601;--tint:#fff1d2}.watch{color:#326081;--tint:#e7f1f8}.done{color:#05765e;--tint:#e0f6ed}
+.arrow{color:#66827e;font-size:20px}
+article{padding:24px;min-height:400px}
+article h2{font-size:25px;line-height:1.24;margin:14px 0 10px;overflow-wrap:anywhere}
+.badge{font-size:12px;letter-spacing:.45px;font-weight:700;background:var(--tint);display:inline-block;padding:5px 11px;border-radius:18px}
+#when{font-size:13px;color:var(--muted)}
+#detail{font-size:15px}
+#relation{display:block;color:var(--ink);background:#f1f6f5;margin:18px 0;padding:14px 16px;border-radius:11px;font-size:14px}
+#follow{font-size:14px;color:var(--green);font-weight:650;background:none;border:0;padding:7px 0 0;text-align:left}
+#follow:hover{text-decoration:underline}
+h3{font-size:15px;margin-bottom:5px}
+#next{font-size:15px}
+#identity{font:12px ui-monospace,monospace;color:var(--muted);margin:18px 0;overflow-wrap:anywhere}
+.actions{gap:9px;flex-wrap:wrap;border-top:1px solid #e6edec;padding-top:16px}
+.primary{color:#fff;background:var(--green);border-color:var(--green)}.primary:hover{background:#024638}
+#dialog{padding:15px;background:#eff7f4;border-radius:9px;margin-top:15px;font-size:14px;overflow-wrap:anywhere}
+#dialog button{margin:10px 6px 0 0}
+footer{padding:18px 0 28px;font-size:13px;max-width:90ch}
+[hidden]{display:none!important}
+@media(max-width:850px){main{grid-template-columns:1fr}.intro{margin:24px 0 20px}.event{min-height:70px;padding:14px 18px}.flex{padding:16px 18px}article{min-height:0}}
+@media(max-width:520px){.brand{font-size:16px;gap:7px}.brand span{display:none}.brand svg{width:26px}nav{height:55px}.controls{gap:6px}nav button{font-size:12px;padding:6px 9px}.event{gap:10px;padding:14px}.event b{font-size:14px}.event small{font-size:12px}time{font-size:12px}article{padding:17px}article h2{font-size:21px}.arrow{display:none}.intro p{font-size:14px}#when{font-size:12px}.wrap{width:92%}.flex{flex-wrap:wrap;gap:5px}h2{font-size:17px}}
+</style>
+</head>
+<body>
+<header><nav class="wrap">
+<div class="brand"><svg aria-hidden="true" width="36" height="32" viewBox="0 0 36 32" fill="none" stroke="#90eed1" stroke-width="2.4"><path d="M2 16Q18 -5 34 16Q18 37 2 16Z"/><circle cx="18" cy="16" r="5.6"/><path d="M18 0v5M6 4l4 4M30 4l-4 4"/></svg>Eyes Cerberus <span>3.1</span></div>
+<div class="controls"><button id="restart"></button><button id="language"></button></div>
+</nav></header>
+<div class="wrap">
+<div class="intro"><div class="eyebrow" id="kicker"></div><h1 id="heading"></h1><p id="subtitle"></p></div>
+<main>
+<section>
+<div class="flex"><h2 id="timeline"></h2><span id="count"></span></div>
+<div id="list"></div>
+</section>
+<article id="card" tabindex="-1">
+<div class="flex" style="padding:0"><span id="badge"></span><span id="when"></span></div>
+<h2 id="title"></h2><p id="detail"></p>
+<div id="relation"><div id="relatedText"></div><button id="follow"></button></div>
+<h3 id="check"></h3><p id="next"></p>
+<div id="identity"></div>
+<div class="actions"><button id="mainAction" class="primary"></button><button id="ask"></button></div>
+<div id="dialog" role="status" hidden></div>
+</article>
+</main>
+<footer id="foot"></footer>
+</div>
+<script>
+'use strict';
+const data=/*SAMPLE*/null;
+const records=data.items.sort((a,b)=>a.first_utc.localeCompare(b.first_utc));
+const $=id=>document.getElementById(id);
+const put=(id,t)=>{$(id).textContent=t};
+const seen=new Set();
+let ru=location.hash==='#ru'||document.documentElement.lang==='ru', active=records[0];
+function t(en,other){return ru?other:en}
+function title(x){
+ if(x.category==='ssh_login_after_failures')return t('SSH login after '+x.failures+' failures','Вход по SSH после '+x.failures+' отказов');
+ if(x.surface==='root_authorized_keys')return t('New root key entry','Новая запись ключа root');
+ return x.unit_state.split(' ')[0];
+}
+function status(x){
+ if(seen.has(x.id))return t('Reviewed','Проверено');
+ if(x.surface==='units')return t('Service enabled','Автозапуск включён');
+ if(x.surface==='units_running')return t('Service running','Служба запущена');
+ return x.login_utc?t('Accepted password login','Вход по паролю'):t('First observed in authorized_keys','Впервые замечена в authorized_keys');
+}
+function pick(x,scroll=true){
+ active=x; render();
+ if(scroll&&matchMedia('(max-width:850px)').matches)$('card').focus();
+}
+function render(){
+ document.documentElement.lang=ru?'ru':'en';
+ put('kicker',t('Offline demo · Synthetic events','Офлайн-демо · вымышленные события'));
+ put('heading',t('What changed after the SSH login?','Что изменилось после входа по SSH?'));
+ put('subtitle',t('Follow the timeline, then review one service without dismissing the other changes.','Изучите события и подтвердите одну службу, сохранив остальные изменения на проверке.'));
+ put('restart',t('Reset','Сбросить'));put('language',ru?'EN':'RU');
+ put('timeline',t('Timeline · UTC','События · UTC'));
+ put('count',t('Open','Открыто')+' · '+(records.length-seen.size));
+ put('foot',t('Illustrative interface using the Cerberus review engine. All actions stay in this tab. No server, Telegram or AI connection.','Пример интерфейса на данных модуля разбора Cerberus. Действия остаются во вкладке. Подключения к серверу, Telegram и ИИ нет.'));
+ $('list').replaceChildren();
+ for(const x of records){
+   const el=document.createElement('button');el.className='event';
+   el.setAttribute('aria-pressed',String(x===active));
+   const clock=document.createElement('time');clock.textContent=x.first_utc.slice(11,16);
+   const dot=document.createElement('span');dot.className='dot '+(seen.has(x.id)?'done':x.priority);
+   const body=document.createElement('span');body.className='spacer';
+   const head=document.createElement('b');head.textContent=title(x);
+   const desc=document.createElement('small');desc.textContent=status(x);body.append(head,desc);
+   const arrow=document.createElement('span');arrow.className='arrow';arrow.textContent='›';
+   el.append(clock,dot,body,arrow);el.onclick=()=>pick(x);$('list').append(el);
+ }
+ const x=active,key=x.surface==='root_authorized_keys',unit=x.review==='unit_state',done=seen.has(x.id);
+ $('badge').className='badge '+(done?'done':x.priority);
+ put('badge',done?t('Reviewed','Проверено'):{urgent:t('Urgent','Срочно'),review:t('Review','Проверить'),watch:t('Watch','Наблюдать')}[x.priority]);
+ put('when',x.first_utc.slice(11,19)+' UTC');
+ put('title',title(x));
+ put('detail',unit?status(x)+' · '+x.unit_state:key?t('The scanner saw a new entry in root’s authorized_keys. The collection time is the first observation.','В authorized_keys пользователя root обнаружена новая запись. Время в карточке показывает, когда её впервые заметил сканер.'):t('The same SSH peer and account appeared in the failed attempts and the successful login. The peer may be a relay.','Отказы и успешный вход относятся к одной учётной записи и адресу SSH. За адресом может быть посредник.'));
+ const link=x.nearby[0];
+ $('follow').hidden=!link;
+ if(link){
+   const target=records.find(row=>row.id===link.id);
+   const offset=link.seconds_to_key_observation;
+   put('relatedText',t('A root key entry was first seen '+offset+' seconds after the login. Timing alone cannot tell us who added it.','Запись ключа root впервые замечена через '+offset+' с после входа. По времени нельзя установить, кто её добавил.'));
+   put('follow',title(target)+' →');$('follow').onclick=()=>pick(target);
+ }else{
+   put('relatedText',t('Review applies to this service state only. It does not verify the contents of the unit file.','Подтверждение относится к этому состоянию службы. Содержимое файла службы требует отдельной проверки.'));
+ }
+ put('check',t('What to verify','Что проверить'));
+ put('next',unit?t('Compare the service with your deployment record. The demo lets you mark this state as expected.','Сверьте службу с историей развёртывания. В демо можно отметить это состояние как ожидаемое.'):key?t('Compare the fingerprint and the key options locally. Root key approval is available only on the host.','Сверьте отпечаток и опции ключа на сервере. Подтверждение ключей доступно только локально.'):t('Check the session with the account owner. Review key fingerprints and recent changes to privileges.','Сверьте время сеанса с владельцем учётной записи. Проверьте отпечатки ключей и изменения привилегий.'));
+ put('identity','ID · '+x.id);
+ put('ask',t('Codex prompt','Запрос для Codex'));
+ put('mainAction',unit&&!done?t('Review this state','Проверить состояние'):t('Next observation','Дальше'));
+ $('mainAction').onclick=()=>{
+   if(!unit||done){pick(records[(records.indexOf(x)+1)%records.length]);return}
+   put('dialog',t('Mark only this state as expected in the demo?','Считать ожидаемым только это состояние в демо?'));
+   const ok=document.createElement('button');ok.textContent=t('Confirm','Подтвердить');
+   ok.onclick=()=>{seen.add(x.id);render();put('dialog',t('Reviewed in this tab. Other observations remain unchanged.','Отмечено в этой вкладке. Остальные наблюдения не изменились.'));$('dialog').hidden=false};
+   const cancel=document.createElement('button');cancel.textContent=t('Cancel','Отмена');cancel.onclick=()=>{$('dialog').hidden=true};
+   $('dialog').append(document.createElement('br'),ok,cancel);$('dialog').hidden=false;
+ };
+ $('ask').onclick=()=>{
+   put('dialog',t('Example only · On a real host, ask Codex to check monitor_health and review_findings for the selected ID. Explain evidence and gaps without changing anything.','Пример для реального сервера · Проверь monitor_health и review_findings для выбранного ID. Объясни факты и ограничения. Ничего не меняй.'));
+   $('dialog').hidden=false;
+ };
+ $('dialog').hidden=true;
+}
+$('restart').onclick=()=>{seen.clear();pick(records[0],false)};
+$('language').onclick=()=>{ru=!ru;render()};
+render();
+</script>
+</body></html>
