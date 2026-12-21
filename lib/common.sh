@@ -90,11 +90,14 @@ DETECT_REVSHELL=1
 DETECT_FILELESS=1
 DETECT_SETUID=1
 DETECT_LOADER=1
-AUTO_RESPONSE=1
+DETECT_SSH=1
+SSH_FAILURE_THRESHOLD=5
+AUTO_RESPONSE=0
 BLOCK_C2_PORTS=0
 DRY_RUN=0
 NOTIFY_METHOD=log
 NOTIFY_MIN_SEVERITY=SOFT
+TG_SOFT_DIGEST_ONLY=1
 ALERT_REPEAT_SECONDS=86400
 ALERT_FORGET_SECONDS=3600
 LOG_MAX_BYTES=10485760
@@ -107,9 +110,29 @@ WEBHOOK_URL=""
 EMAIL_TO=""
 }
 
+# A bash configuration is executable. Check its directory and the file
+# before sourcing, including for commands that do not start the daemon.
+_trusted_config_path() {
+  local f mode owner
+  for f in "$ETC_DIR" "$CONFIG_FILE"; do
+    [ ! -L "$f" ] || return 1
+    mode="$(stat -c '%a' "$f")" || return 1
+    owner="$(stat -c '%u' "$f")" || return 1
+    [ $(( 8#$mode & 8#022 )) -eq 0 ] || return 1
+    [ "$owner" = 0 ] || [ "$owner" = "$EUID" ] || return 1
+  done
+}
 if [ -f "$CONFIG_FILE" ]; then
-  # shellcheck disable=SC1090
-  source "$CONFIG_FILE"
+  if _trusted_config_path; then
+    # shellcheck disable=SC1090
+    source "$CONFIG_FILE"
+  else
+    printf 'cerberus: refusing to source untrusted config %s\n' "$CONFIG_FILE" >&2
+    if [ "${1:-}" != dryscan ]; then
+      printf 'cerberus: refusing to start\n' >&2
+      exit 1
+    fi
+  fi
 fi
 
 # CERBERUS_DRY_RUN=1 in the environment forces dry run for this invocation.
@@ -199,8 +222,12 @@ check_config_perms() {
   local strict=1 bad=0 f mode owner
   [ "$(id -u)" = "0" ] || strict=0
 
-  for f in "$CONFIG_FILE" "$WHITELIST_FILE" "$SIG_DIR" "$SIG_DIR"/*.txt; do
+  for f in "$ETC_DIR" "$CONFIG_FILE" "$WHITELIST_FILE" "$SIG_DIR" "$SIG_DIR"/*.txt; do
     [ -e "$f" ] || continue
+    if [ -L "$f" ]; then
+      err "cannot trust configuration symlink: $f"
+      bad=1
+    fi
     mode="$(stat -c '%a' "$f" 2>/dev/null)" || continue
     owner="$(stat -c '%u' "$f" 2>/dev/null)" || continue
     if [ $(( 8#$mode & 8#022 )) -ne 0 ]; then
@@ -286,7 +313,20 @@ emit_event() {
     record_alert_transition "${EPOCHSECONDS:-$(date +%s)}" hard "$cat"
   fi
   if [ "$sev" = "HARD" ] || [ "$NOTIFY_MIN_SEVERITY" = "SOFT" ]; then
-    notify "$sev" "[$sev/$cat] pid=$pid $detail" || true
+    if [ "$NOTIFY_METHOD" = telegram ]; then
+      if [ "$sev" = SOFT ] && [ "$TG_SOFT_DIGEST_ONLY" = 1 ] && [ "$cat" != ssh_login_after_failures ]; then
+        return 0
+      fi
+      local formatted
+      formatted="$(printf '%s' "${detail:0:8192}" | python3 -I "$CERBERUS_ROOT/lib/telemetry.py" alert "$sev" "$cat" "$ts" 2>/dev/null)" \
+        || formatted="Eyes Cerberus обнаружил событие ($sev). Подробнее в /status"
+      notify "$sev" "$formatted" plain || true
+    else
+      case "$NOTIFY_METHOD" in
+        webhook|email) notify "$sev" "[$sev/$cat] $ts — review local Cerberus events" || true ;;
+        *) notify "$sev" "[$sev/$cat] pid=$pid" || true ;;
+      esac
+    fi
   fi
 }
 
@@ -297,20 +337,23 @@ record_alert_transition() {
     || warn "could not record alert transition"
 }
 
-# notify <severity> <message>
+# notify <severity> <message> [plain]
 # Return failure to explicit senders. Event recording does not depend on delivery.
 notify() {
-  local sev="$1" msg="$2" http_status=""
+  local sev="$1" msg="$2" http_status="" telegram_text
   case "$NOTIFY_METHOD" in
     telegram)
       if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ] || ! require_tool curl; then
         warn "NOTIFY_METHOD=telegram requires TG_TOKEN, TG_CHAT and curl"
         return 1
       fi
-      http_status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
-        --data-urlencode "chat_id=$TG_CHAT" \
-        --data-urlencode "text=Cerberus ${sev}: ${msg}" \
-        --url "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" 2>/dev/null)" \
+      telegram_text="$msg"
+      [ "${3:-}" = plain ] || telegram_text="Cerberus ${sev}: ${msg}"
+      # Keep the bot URL and chat ID out of the system-wide process list.
+      [[ "$TG_TOKEN" =~ ^[a-zA-Z0-9_:.-]+$ && "$TG_CHAT" =~ ^[a-zA-Z0-9_@.-]+$ ]] || return 1
+      http_status="$(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\ndata-urlencode = "chat_id=%s"\n' \
+        "$TG_TOKEN" "$TG_CHAT" | curl -q -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+        --data-urlencode "text=$telegram_text" --config - 2>/dev/null)" \
         && [[ "$http_status" == 2[0-9][0-9] ]] && return 0
       ;;
     webhook)
@@ -318,10 +361,10 @@ notify() {
         warn "NOTIFY_METHOD=webhook requires WEBHOOK_URL and curl"
         return 1
       fi
-      http_status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+      [[ "$WEBHOOK_URL" =~ ^https?:// && "$WEBHOOK_URL" != *[[:cntrl:]]* && "$WEBHOOK_URL" != *'"'* && "$WEBHOOK_URL" != *'\'* ]] || return 1
+      http_status="$(printf 'url = "%s"\n' "$WEBHOOK_URL" | curl -q -sS --max-time 10 -o /dev/null -w '%{http_code}' \
         -H 'Content-Type: application/json' \
-        -d "{\"text\":$(json_escape "Cerberus ${sev}: ${msg}")}" \
-        --url "$WEBHOOK_URL" 2>/dev/null)" \
+        -d "{\"text\":$(json_escape "Cerberus ${sev}: ${msg}")}" --config - 2>/dev/null)" \
         && [[ "$http_status" == 2[0-9][0-9] ]] && return 0
       ;;
     email)

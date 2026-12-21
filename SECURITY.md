@@ -1,9 +1,16 @@
 # Security policy
 
-Eyes Cerberus runs as a root daemon on the host it protects. It kills
-processes, changes file permissions and edits firewall rules. A defect here is
-not an inconvenience — it is either a way to take the host down or a way to
-gain root on it. Reports are welcome.
+Eyes Cerberus runs as a root daemon. New installations start in observation
+mode. Optional automatic responses can stop processes, change file modes and
+apply firewall rules. A defect can affect the availability and security of
+the host.
+
+The optional MCP process uses local stdio. Its tools expose selected fields,
+stable peer references and fixed service queries. It has no enforcement
+commands. The process inherits the OS identity of its launcher. Treat its
+Python environment and executable tree as privileged if launched by root.
+Report untrusted text reaching model context, raw credential exposure and
+unauthorized Telegram replies privately. See [data boundaries](docs/operations.md).
 
 ## Reporting
 
@@ -40,7 +47,7 @@ a vendor with an on-call rotation — timelines below are intentions, not an SLA
 - **Evidence tampering.** A local user corrupting or forging
   `state/events.jsonl` or the quarantine metadata.
 - **Secret disclosure.** Anything that copies `etc/cerberus.env` (it may hold a
-  Telegram token) or captured `/proc/<pid>/environ` content somewhere
+  Telegram token) or sensitive local evidence somewhere
   world-readable.
 
 ## Out of scope

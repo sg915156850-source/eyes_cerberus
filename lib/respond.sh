@@ -36,6 +36,10 @@ apply_c2_firewall() {
 _quarantine_file() {
   local f="$1" reason="$2"
   [ -f "$f" ] || return 0
+  if [ -L "$f" ] || [ "$(stat -c %h -- "$f")" != 1 ]; then
+    warn "refusing to quarantine a linked file"
+    return 1
+  fi
   local ts hash base dst
   ts="$(date +%Y%m%d_%H%M%S)"
   hash="$(md5sum "$f" 2>/dev/null | cut -d' ' -f1)"
@@ -58,9 +62,9 @@ _quarantine_file() {
       echo "perms_before: $(stat -c '%a' "$f" 2>/dev/null)"
       echo "owner: $(stat -c '%U:%G' "$f" 2>/dev/null)"
       echo "size: $(stat -c '%s' "$f" 2>/dev/null)"
-    } > "${dst}.metadata"
+    } > "${dst}.metadata" || return 1
   fi
-  run_action cp -p "$f" "$dst" && run_action chmod 000 "$dst"
+  run_action cp -p "$f" "$dst" && run_action chmod 000 "$dst" || return 1
   # neutralise the original in place; keep it for forensics (do NOT delete)
   run_action chmod 000 "$f" && info "neutralised original: $f (chmod 000)"
 }
@@ -80,15 +84,18 @@ _pids_executing() {
 
 # _kill_pid <pid>
 _kill_pid() {
-  local pid="$1"
+  local pid="$1" start
+  [[ "$pid" =~ ^[1-9][0-9]*$ && "$pid" != 1 && "$pid" != "$$" ]] || return 1
+  start="$(_proc_starttime "$pid")" || return 0
   kill -0 "$pid" 2>/dev/null || { info "pid $pid already gone"; return 0; }
   run_action kill -TERM "$pid"
   for _ in 1 2 3 4 5; do
     kill -0 "$pid" 2>/dev/null || { info "pid $pid stopped after SIGTERM"; return 0; }
     sleep 1
   done
+  [ "$start" = "$(_proc_starttime "$pid")" ] || return 0
   run_action kill -KILL "$pid" && info "pid $pid SIGKILLed"
-  run_action pkill -KILL -P "$pid" 2>/dev/null || true
+
 }
 
 #---------------------------------------------------------------------------
@@ -124,6 +131,10 @@ quarantine_list() {
 # with since.
 quarantine_restore() {
   local id="$1"
+  if [[ "$id" == */* || "$id" == *[[:cntrl:]]* || -z "$id" ]]; then
+    err "invalid quarantine entry"
+    return 1
+  fi
   local meta="$QUARANTINE_DIR/${id}.metadata"
   local copy="$QUARANTINE_DIR/${id}"
 
@@ -150,6 +161,11 @@ quarantine_restore() {
     *) err "original_path is not absolute: $orig"; return 1 ;;
   esac
 
+  if [ -L "$orig" ] || [ -L "$copy" ] || [ -L "$meta" ] ||
+     { [ -e "$orig" ] && { [ ! -f "$orig" ] || [ "$(stat -c %h -- "$orig")" != 1 ]; }; }; then
+    err "refusing to restore through a link or special file"
+    return 1
+  fi
   info "restoring $id -> $orig (perms ${perms:-600})"
   run_action mkdir -p "$(dirname "$orig")"
 
@@ -206,6 +222,11 @@ _ALERT_OPEN=0
 # finding from one pass to the next. PIDs and fds change whenever the same
 # service restarts, CPU figures on every sample.
 _alert_key() {
+  # Match bursts across overlapping windows even as their counts grow.
+  if [ "$1" = ssh_burst ]; then
+    _ALERT_KEY="ssh_burst|${2%% *}"
+    return
+  fi
   local rest="$1|$2" out=""
   local re='(pid|fd)=[0-9]+|[0-9][0-9.]*%|over [0-9]+ samples'
   while [[ $rest =~ $re ]]; do
@@ -301,7 +322,7 @@ handle_finding() {
   local line="$1"
   local sev cat pid detail
   IFS='|' read -r sev cat pid detail <<< "$line"
-  [ -n "${sev:-}" ] || return 0
+  [[ "$sev" =~ ^(SOFT|HARD)$ && "$cat" =~ ^[a-z0-9_]+$ && "$pid" =~ ^(-|[1-9][0-9]*)$ ]] || return 0
 
   # ---- already reported and still open: nothing new to say ----
   # Before forensics too: a snapshot per pass of the same process is the same
@@ -311,6 +332,14 @@ handle_finding() {
     detail="$detail (still open, first reported $(date -d "@$_ALERT_SINCE" -Iseconds 2>/dev/null || echo "$_ALERT_SINCE"))"
   fi
 
+  # Parse file identity before appending evidence text. Paths may contain spaces.
+  local fp="" expected=""
+  case "$cat" in
+    malware_path) fp="${detail% perms=*}" ;;
+    malware_hash|malware_proc) fp="${detail% *}"; expected="${detail##* }" ;;
+    upx_new) fp="${detail#UPX-packed executable: }"; fp="${fp% (*}" ;;
+  esac
+
   # ---- forensics first, always ----
   local ev=""
   if [ -n "$pid" ] && [ "$pid" != "-" ] && kill -0 "$pid" 2>/dev/null; then
@@ -318,8 +347,7 @@ handle_finding() {
   fi
   case "$cat" in
     malware_path|malware_hash|upx_new)
-      local fp="${detail%% *}"
-      [ -f "$fp" ] && ev="$(snapshot_file "$fp" "$cat")"
+      [ -f "$fp" ] && [ ! -L "$fp" ] && ev="$(snapshot_file "$fp" "$cat")"
       ;;
   esac
   [ -n "$ev" ] && detail="$detail [evidence: $ev]"
@@ -338,22 +366,21 @@ handle_finding() {
   fi
 
   case "$cat" in
-    c2_beacon|c2_socket)
-      apply_c2_firewall
-      [ -n "$pid" ] && [ "$pid" != "-" ] && _kill_pid "$pid"
-      ;;
-    miner|malware_proc)
-      if [ -n "$pid" ] && [ "$pid" != "-" ]; then
-        local exe; exe="$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)"
-        _kill_pid "$pid"
-        [ -n "$exe" ] && [ -f "$exe" ] && _quarantine_file "$exe" "HARD/$cat"
+    c2_socket)
+      # An established peer may be inbound. Never kill a server it contacted.
+      apply_c2_firewall ;;
+    miner)
+      warn "high CPU and argv require manual review, leaving PID $pid untouched" ;;
+    malware_proc|malware_path|malware_hash)
+      [ -f "$fp" ] && [ ! -L "$fp" ] && [ "$(stat -c %h -- "$fp")" = 1 ] || return 0
+      if [ "$cat" != malware_path ]; then
+        _load_hash_sigs
+        [ -n "$expected" ] && [ "$(_match_known_hash "$fp")" = "$expected" ] || return 0
       fi
-      ;;
-    malware_path|malware_hash)
-      local fp="${detail%% *}"
-      # kill only processes whose executable IS this file (never an argv match)
       local rp
-      for rp in $(_pids_executing "$fp"); do _kill_pid "$rp"; done
+      for rp in $(_pids_executing "$fp"); do
+        [ "/proc/$rp/exe" -ef "$fp" ] && _kill_pid "$rp"
+      done
       _quarantine_file "$fp" "HARD/$cat"
       ;;
     *)

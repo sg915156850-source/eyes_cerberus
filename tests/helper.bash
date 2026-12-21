@@ -15,6 +15,9 @@ export REPO_ROOT
 cerberus_setup() {
   TEST_TMP="${BATS_TEST_TMPDIR:-$(mktemp -d)}"
   export TEST_TMP
+  export SETUID_DIRS="$TEST_TMP/setuid"
+  export ROOT_AUTHORIZED_KEYS="$TEST_TMP/authorized_keys"
+  mkdir -p "$SETUID_DIRS"
   export CERBERUS_CONF_DIR="$TEST_TMP/etc"
   export CERBERUS_STATE_DIR="$TEST_TMP/state"
   export SHIM_DIR="$TEST_TMP/bin"

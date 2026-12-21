@@ -85,7 +85,7 @@ for item in cerberus.sh master.sh lib ir/quick_response.sh ir/emergency_remediat
   do_ mkdir -p "$CODE_DIR/$(dirname "$item")"
   do_ cp -a "$SRC/$item" "$CODE_DIR/$(dirname "$item")/"
 done
-for doc in README.md CHANGELOG.md KNOWN_THREATS.md SECURITY.md LICENSE; do
+for doc in README.md README.ru.md requirements-mcp.txt CHANGELOG.md KNOWN_THREATS.md SECURITY.md LICENSE; do
   [ -f "$SRC/$doc" ] && do_ cp -a "$SRC/$doc" "$CODE_DIR/"
 done
 do_ chown -R root:root "$CODE_DIR"

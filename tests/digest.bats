@@ -9,6 +9,7 @@ setup() {
   _write_shim curl <<'SHIM'
 #!/usr/bin/env bash
 printf '%s\0' "$@" > "$FIXTURE_DIR/curl.args"
+cat > "$FIXTURE_DIR/curl.stdin"
 printf '%s' "${CURL_HTTP_STATUS:-200}"
 exit "${CURL_EXIT_STATUS:-0}"
 SHIM
@@ -31,6 +32,10 @@ SHIM
   [ "$status" -eq 0 ]
   [[ "$output" == *"accepted by telegram"* ]]
   [[ "$(tr '\0' '\n' < "$FIXTURE_DIR/curl.args")" == *"text=Cerberus TEST: Test notification from"* ]]
+
+  ! grep -aq test-token "$FIXTURE_DIR/curl.args"
+  grep -q 'bottest-token/sendMessage' "$FIXTURE_DIR/curl.stdin"
+  grep -q 'chat_id=test-chat' "$FIXTURE_DIR/curl.stdin"
 
   CURL_HTTP_STATUS=403 run "$REPO_ROOT/cerberus.sh" notify-test
   [ "$status" -eq 1 ]
@@ -83,6 +88,39 @@ SHIM
   [[ "$output" == *$'HARD events: 0\nCPU load'* ]]
   [[ "$output" == *"Local disk space:"* ]]
   [[ "$output" == *$'Daemon: active\nSignatures: none\n'* ]]
+}
+
+@test "Telegram groups SOFT findings and sends immediate Russian HARD alerts without raw evidence" {
+  printf 'NOTIFY_METHOD=telegram\nTG_TOKEN=test-token\nTG_CHAT=test-chat\n' > "$CONFIG_FILE"
+  source "$CONFIG_FILE"
+  alert_state_load
+  handle_finding "SOFT|new_listener|-|new LISTEN port 8080 raw-secret-argv"
+  alert_state_save
+  [ ! -e "$FIXTURE_DIR/curl.args" ]
+  [[ "$(cat "$EVENTS_LOG")" == *"raw-secret-argv"* ]]
+
+  run "$REPO_ROOT/cerberus.sh" daily-digest --telegram-preview
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"новых наблюдений — 1"* ]]
+  [[ "$output" == *"Новый слушающий TCP-порт: 1"* ]]
+  [[ "$output" != *"raw-secret-argv"* ]]
+  [ ! -e "$FIXTURE_DIR/curl.args" ]
+
+  run "$REPO_ROOT/cerberus.sh" daily-digest
+  [ "$status" -eq 0 ]
+  [[ "$(tr '\0' '\n' < "$FIXTURE_DIR/curl.args")" == *"Основной диск: свободно"* ]]
+
+  emit_event HARD daemon_down - "pii-and-secret"
+  local sent
+  sent="$(tr '\0' '\n' < "$FIXTURE_DIR/curl.args")"
+  [[ "$sent" == *"Критическое событие"* ]]
+  [[ "$sent" == *"Eyes Cerberus остановился с ошибкой"* ]]
+  [[ "$sent" != *"pii-and-secret"* ]]
+
+  TG_SOFT_DIGEST_ONLY=0 emit_event SOFT new_listener - "new LISTEN port 8081 private-argv"
+  sent="$(tr '\0' '\n' < "$FIXTURE_DIR/curl.args")"
+  [[ "$sent" == *"8081/TCP"* ]]
+  [[ "$sent" != *"private-argv"* ]]
 }
 
 @test "the installer warns on local-only notification settings and includes the digest timer" {

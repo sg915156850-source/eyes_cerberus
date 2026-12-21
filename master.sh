@@ -78,12 +78,14 @@ cmd_status() {
 
 cmd_digest() {
   local days="${1:-1}"
+  [[ "$days" =~ ^[0-9]{1,5}$ ]] || { say_bad "days must be numeric"; return 2; }
   echo "=== Events (last ${days}d) ==="
   [ -f "$EVENTS" ] || { say_warn "no events log yet ($EVENTS)"; return 0; }
   local since; since="$(date -d "-${days} days" +%s 2>/dev/null || echo 0)"
   awk -v since="$since" '
     {
       ts=$0; sub(/.*"ts":"/,"",ts); sub(/".*/,"",ts);
+      if (ts !~ /^[0-9T:+Z-]+$/) next
       cmd="date -d \"" ts "\" +%s 2>/dev/null"; cmd | getline e; close(cmd);
       if (e+0 < since) next;
       sev=$0; sub(/.*"severity":"/,"",sev); sub(/".*/,"",sev);
@@ -105,6 +107,7 @@ cmd_restore() {
   local id="${1:-}" force="${2:-}"
   [ -n "$id" ] || { say_bad "usage: $0 restore <id> [--force]"; return 2; }
 
+  [[ "$id" != */* && "$id" != *[[:cntrl:]]* ]] || { say_bad "invalid quarantine entry"; return 2; }
   local meta="$QUARANTINE_DIR/${id}.metadata"
   [ -f "$meta" ] || { say_bad "no such quarantine entry: $id"; return 1; }
 
@@ -149,7 +152,7 @@ case "${1:-status}" in
     ;;
   restore) shift; cmd_restore "$@" ;;
   digest)  cmd_digest "${2:-1}" ;;
-  notify-test|daily-digest) exec "$ROOT/cerberus.sh" "$@" ;;
+  notify-test|daily-digest|triage|sources|doctor|keys|version|ssh|update-sigs) exec "$ROOT/cerberus.sh" "$@" ;;
   report)  shift; exec "$ROOT/cerberus.sh" report "${1:-7}" "${2:-html}" ;;
   logs)    exec journalctl -u "$UNIT" -n "${2:-100}" --no-pager ;;
   help|*)
@@ -165,6 +168,11 @@ Usage: $0 <command>
   quarantine     list what has been contained
   restore <id>   put a quarantined file back (prompts; --force to skip)
   digest [days]  summarise state/events.jsonl (default 1 day)
+  version        show the installed version
+  keys           compare root SSH key fingerprints locally
+  triage [--json]   prioritised open changes and recent HARD findings
+  sources [--json]  local SSH peer summary
+  doctor [--json]   monitor health, last pass and response mode
   notify-test    send a test notification
   daily-digest [--preview]  send or preview the daily summary
   report [days] [html|json]

@@ -136,6 +136,30 @@ _baseline_capture() {
   fi
 }
 
+# Compare bind scope as well as port numbers. A port with both kinds
+# of bindings is non-local. Avoid making a failed ss probe a new reference.
+_listener_snapshot() {
+  ss -tlnH 2>/dev/null | awk '
+    $1 == "LISTEN" {
+      addr=$4; port=addr
+      sub(/^.*:/, "", port)
+      if (port !~ /^[0-9]+$/) next
+      sub(/:[0-9]+$/, "", addr)
+      sub(/%.*/, "", addr)
+      if (addr !~ /^127\./ && addr != "[::1]" && addr !~ /^\[::ffff:127\./) wide[port]=1
+      seen[port]=1
+    }
+    END {for (port in seen) print port, (wide[port] ? "wide" : "local")}
+  ' | sort
+}
+
+_listener_baseline() {
+  local snapshot
+  snapshot="$(_listener_snapshot)" || return 1
+  awk 'NF {print $1}' <<< "$snapshot" > "$BASELINE_DIR/listeners"
+  awk '$2=="local" {print $1}' <<< "$snapshot" > "$BASELINE_DIR/listeners_local"
+}
+
 # baseline_build : (re)create the reference snapshot. Call after a known-good
 # review, or on first run.
 baseline_build() {
@@ -143,8 +167,7 @@ baseline_build() {
   _baseline_write_manifest
   # also seed the listener baseline used by detect_new_listener
   if command -v ss >/dev/null 2>&1; then
-    ss -tlnH 2>/dev/null | awk '{print $4}' | sed 's/.*://' | sort -u \
-      | grep -E '^[0-9]+$' > "$BASELINE_DIR/listeners" || true
+    _listener_baseline || warn "could not capture listening ports"
   fi
   info "baseline rebuilt at $BASELINE_DIR"
 }
@@ -252,4 +275,38 @@ baseline_diff() {
   fi
 
   rm -rf "$cur"
+}
+
+# Local-only fingerprint comparison. No key blobs, options or comments.
+_key_fingerprints() {
+  local file="$1"
+  [ -s "$file" ] || return 0
+  if ! grep -qEv '^[[:space:]]*(#|$)' "$file"; then return 0; fi
+  ssh-keygen -l -E sha256 -f "$file" 2>/dev/null |
+    awk '$2 ~ /^SHA256:[[:alnum:]+\/=]+$/ { print $2 }' | LC_ALL=C sort -u
+}
+
+key_review() {
+  require_tool ssh-keygen || return 1
+  local reference="$BASELINE_DIR/root_authorized_keys" before after fp
+  if [ ! -r "$reference" ] || { [ -e "$ROOT_AUTHORIZED_KEYS" ] && [ ! -r "$ROOT_AUTHORIZED_KEYS" ]; }; then
+    err "root key reference or current file unavailable"
+    return 1
+  fi
+  before="$(_key_fingerprints "$reference")" && after="$(_key_fingerprints "$ROOT_AUTHORIZED_KEYS")" || {
+    err "could not parse root key fingerprints"; return 1
+  }
+  printf 'Root authorized_keys · SHA256 fingerprints only. Review key options separately.\n'
+  while read -r fp; do
+    [ -n "$fp" ] || continue
+    if grep -qxF "$fp" <<< "$before"; then
+      printf 'unchanged  %s\n' "$fp"
+    else
+      printf 'added      %s\n' "$fp"
+    fi
+  done <<< "$after"
+  while read -r fp; do
+    [ -n "$fp" ] || continue
+    if ! grep -qxF "$fp" <<< "$after"; then printf 'removed    %s\n' "$fp"; fi
+  done <<< "$before"
 }

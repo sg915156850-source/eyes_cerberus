@@ -34,7 +34,7 @@ for item in cerberus.sh master.sh lib ir/quick_response.sh ir/emergency_remediat
   mkdir -p "$CODE/$(dirname "$item")"
   cp -a "$SRC/$item" "$CODE/$(dirname "$item")/"
 done
-for doc in README.md CHANGELOG.md KNOWN_THREATS.md SECURITY.md LICENSE ROADMAP.md; do
+for doc in README.md README.ru.md requirements-mcp.txt CHANGELOG.md KNOWN_THREATS.md SECURITY.md LICENSE ROADMAP.md; do
   [ -f "$SRC/$doc" ] && cp -a "$SRC/$doc" "$CODE/"
 done
 cp -a "$SRC"/etc/signatures/*.txt "$CONF/signatures/"
@@ -57,19 +57,15 @@ Section: admin
 Priority: optional
 Architecture: all
 Depends: bash (>= 4.4), coreutils, procps, iproute2, iptables
-Recommends: python3, ca-certificates
+Recommends: python3 (>= 3.9), ca-certificates, curl, jq
 Installed-Size: $INSTALLED_SIZE
 Maintainer: Eyes Cerberus <245840742+sg915156850-source@users.noreply.github.com>
 Homepage: https://github.com/sg915156850-source/eyes_cerberus
 Description: Host defense daemon for a single Linux server
- A supervised daemon that watches processes, sockets and persistence points
- for a known dropper family and a set of lower-confidence heuristics, and
- responds in tiers: high-confidence signatures are auto-contained, heuristics
- only alert. No agent-server split, no runtime dependencies beyond the base
- system.
- .
- Not an antivirus, not an EDR, and not a substitute for patching and least
- privilege.
+ Monitors processes, listening ports and persistence changes on a Linux host.
+ Optional SSH correlation, owner notifications and read-only MCP tools.
+ New installations start in observation mode. Review local signatures and
+ policy before enabling automatic containment.
 EOF
 
 # Signatures and thresholds are meant to be edited in place; dpkg must ask

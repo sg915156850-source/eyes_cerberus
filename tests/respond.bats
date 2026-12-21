@@ -132,7 +132,7 @@ teardown() {
 }
 
 @test "an unhandled HARD category warns instead of guessing at a response" {
-  run handle_finding "HARD|something_new|-|whatever"
+  AUTO_RESPONSE=1 run handle_finding "HARD|something_new|-|whatever"
   run cat "$RUN_LOG"
   [[ "$output" == *"no response handler for HARD/something_new"* ]]
 }

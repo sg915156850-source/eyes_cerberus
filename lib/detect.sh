@@ -165,6 +165,7 @@ detect_malware_hashes() {
 
   local f hit
   while IFS= read -r -d '' f; do
+    [[ "$f" != *[[:cntrl:]]* ]] || continue
     if hit="$(_match_known_hash "$f")"; then
       echo "HARD|malware_hash|-|${f} ${hit}"
     fi
@@ -200,6 +201,7 @@ detect_proc_exe() {
   while read -r pid; do
     exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
     [ -n "$exe" ] || continue
+    exe="${exe//$'\n'/ }"
     case "$exe" in
       *" (deleted)")
         origin="${exe% (deleted)}"
@@ -230,52 +232,53 @@ detect_proc_exe() {
 }
 
 #---------------------------------------------------------------------------
-# HARD: netcat/socat beacon to a known C2 IP or suspicious port, or an
-# established outbound socket to a known C2 IP.
-#---------------------------------------------------------------------------
+# An argv match is a lead. Only an exact peer in an established socket
+# confirms contact with a configured address. Neither proves traffic direction.
 detect_c2() {
   local -a c2_ips c2_ports
   mapfile -t c2_ips   < <(read_sig c2_ips.txt)
   mapfile -t c2_ports < <(read_sig c2_ports.txt)
 
-  # 1) argv of nc/ncat/netcat/socat processes
-  local pid args ip port
+  local pid args ip port peer line spid
   while read -r pid args; do
     [[ "$pid" =~ ^[0-9]+$ ]] || continue
-    grep -qE '(^|/)(nc|ncat|netcat|socat)([[:space:]]|$)' <<<"$args" || continue
+    [[ "$args" =~ ^([^[:space:]]*/)?(nc|ncat|netcat|socat)([[:space:]]|$) ]] || continue
     for ip in "${c2_ips[@]}"; do
       [ -n "$ip" ] || continue
-      if grep -qF -- "$ip" <<<"$args"; then
-        echo "HARD|c2_beacon|$pid|$(echo "$args" | tr -s ' ') -> C2 $ip"
+      if [[ " $args " == *" $ip "* || " $args " == *":$ip:"* ]]; then
+        printf 'SOFT|c2_beacon|%s|%s -> C2 %s\n' "$pid" "$args" "$ip"
+        continue 2
       fi
     done
     for port in "${c2_ports[@]}"; do
-      [ -n "$port" ] || continue
-      if grep -qE "[[:space:]]${port}([[:space:]]|$)" <<<"$args"; then
-        echo "HARD|c2_beacon|$pid|$(echo "$args" | tr -s ' ') -> suspicious port $port"
+      if [[ " $args " == *" $port "* ]]; then
+        printf 'SOFT|c2_beacon|%s|%s -> suspicious port %s\n' "$pid" "$args" "$port"
+        continue 2
       fi
     done
   done < <(ps -eo pid=,args= 2>/dev/null)
 
-  # 2) established outbound sockets to a C2 IP (catches non-nc clients)
   command -v ss >/dev/null 2>&1 || return 0
-  local line spid
-  for ip in "${c2_ips[@]}"; do
-    [ -n "$ip" ] || continue
-    while read -r line; do
-      [ -n "$line" ] || continue
-      spid="$(echo "$line" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)"
-      echo "HARD|c2_socket|${spid:--}|established connection to C2 $ip :: $(echo "$line" | tr -s ' ')"
-    done < <(ss -tanp state established 2>/dev/null | grep -F "$ip" || true)
-  done
+  local -a fields
+  while IFS= read -r line; do
+    read -r -a fields <<< "$line"
+    if [[ "${fields[0]:-}" = ESTAB ]]; then peer="${fields[4]:-}"; else peer="${fields[3]:-}"; fi
+    peer="${peer%:*}"; peer="${peer#[}"; peer="${peer%]}"; peer="${peer#::ffff:}"
+    for ip in "${c2_ips[@]}"; do
+      [ "$peer" = "$ip" ] || continue
+      spid=-
+      if [[ "$line" =~ ,pid=([0-9]+),fd= ]]; then spid="${BASH_REMATCH[1]}"; fi
+      printf 'HARD|c2_socket|%s|established connection to C2 %s :: %s\n' "$spid" "$ip" "$line"
+      break
+    done
+  done < <(ss -Htanp state established 2>/dev/null)
 }
 
-#---------------------------------------------------------------------------
 # _pid_cmdline <pid> : the process command line, NUL separators turned into
 # spaces. Read from /proc directly so it works for a process ps cannot show.
 #---------------------------------------------------------------------------
 _pid_cmdline() {
-  tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | tr -s ' ' | sed 's/[[:space:]]*$//'
+  tr '\0\r\n' ' ' < "/proc/$1/cmdline" 2>/dev/null | tr -s ' ' | sed 's/[[:space:]]*$//'
 }
 
 #---------------------------------------------------------------------------
@@ -328,28 +331,39 @@ detect_miner() {
   pat="$(read_sig miner_patterns.txt | paste -sd'|' -)"
   [ -n "$pat" ] || return 0
 
-  local -a hot=()
-  local pid args comm
-  # shortlist offenders by lifetime CPU so the instantaneous check stays cheap
-  while read -r pid comm; do
-    [[ "$pid" =~ ^[0-9]+$ ]] && hot+=("$pid")
+  # Match all rows in a single grep pass. Only sample CPU when a candidate
+  # exists, and sample the matching processes only.
+  local -a pids=() argvs=() hits=() hot=()
+  local pid args n p c
+  local -A candidates=() inst=()
+  while read -r pid args; do
+    [[ "$pid" =~ ^[0-9]+$ && "$pid" != "$$" ]] || continue
+    pids+=("$pid"); argvs+=("$args")
+  done < <(ps -eo pid=,args= 2>/dev/null)
+  [ "${#argvs[@]}" -gt 0 ] || return 0
+  while read -r n; do
+    [[ "$n" =~ ^[0-9]+$ ]] || continue
+    pid="${pids[$((n - 1))]}"
+    hits+=("$pid")
+    candidates["$pid"]="${argvs[$((n - 1))]}"
+  done < <(printf '%s\n' "${argvs[@]}" | grep -niE -- "$pat" | cut -d: -f1)
+  [ "${#hits[@]}" -gt 0 ] || return 0
+  while read -r pid _; do
+    [[ "$pid" =~ ^[0-9]+$ && -n "${candidates[$pid]:-}" ]] && hot+=("$pid")
   done < <(_ps_cpu_over "$CPU_THRESHOLD" 3)
-
-  declare -A inst=()
   if [ "${#hot[@]}" -gt 0 ]; then
     while read -r p c; do inst["$p"]="$c"; done < <(inst_cpu_batch "${hot[@]}")
   fi
 
-  while read -r pid args; do
-    [[ "$pid" =~ ^[0-9]+$ ]] || continue
-    grep -qiE -- "$pat" <<<"$args" || continue
-    local c="${inst[$pid]:-0}"
+  for pid in "${hits[@]}"; do
+    c="${inst[$pid]:-0}"
+    args="${candidates[$pid]}"
     if awk -v v="$c" -v t="$CPU_THRESHOLD" 'BEGIN{exit !(v+0>t)}'; then
-      echo "HARD|miner|$pid|$(echo "$args" | tr -s ' ') cpu=${c}%"
+      printf 'HARD|miner|%s|%s cpu=%s%%\n' "$pid" "$args" "$c"
     else
-      echo "SOFT|miner|$pid|miner-like argv (cpu=${c}%): $(echo "$args" | tr -s ' ')"
+      printf 'SOFT|miner|%s|miner-like argv (cpu=%s%%): %s\n' "$pid" "$c" "$args"
     fi
-  done < <(ps -eo pid=,args= 2>/dev/null)
+  done
 }
 
 #---------------------------------------------------------------------------
@@ -413,27 +427,31 @@ detect_new_listener() {
   [ "${DETECT_NEW_LISTENER:-1}" = "1" ] || return 0
   command -v ss >/dev/null 2>&1 || return 0
   local base="$BASELINE_DIR/listeners"
-  local cur; cur="$(ss -tlnH 2>/dev/null | awk '{print $4}' | sed 's/.*://' | sort -u | grep -E '^[0-9]+$' || true)"
   if [ ! -f "$base" ]; then
-    # First run: record what is listening now rather than reporting every
-    # existing port. Under a dry run, record nothing -- seeding the baseline
-    # is a change, and doing it silently would bless whatever a compromised
-    # host happens to have open.
     if state_writable; then
-      printf '%s\n' "$cur" > "$base"
+      _listener_baseline
     else
       log DRY "would seed the listener baseline at $base"
     fi
     return 0
   fi
-  local port
-  while read -r port; do
+  local snapshot port scope who local_ref="$BASELINE_DIR/listeners_local"
+  snapshot="$(_listener_snapshot)" || return 0
+  # The v2 port list has no scope. Record only this new dimension on
+  # upgrade, keeping all existing drift visible.
+  if [ ! -f "$local_ref" ] && state_writable; then
+    awk '$2=="local" {print $1}' <<< "$snapshot" > "$local_ref"
+  fi
+  while read -r port scope; do
     [ -n "$port" ] || continue
-    grep -qxF "$port" "$base" || {
-      local who; who="$(ss -tlnpH "sport = :$port" 2>/dev/null | grep -oE 'users:\(\(.*\)\)' | head -1)"
-      echo "SOFT|new_listener|-|new LISTEN port ${port} ${who}"
-    }
-  done < <(printf '%s\n' "$cur")
+    if ! grep -qxF "$port" "$base"; then
+      who="$(ss -tlnpH "sport = :$port" 2>/dev/null | grep -oE 'users:\(\(.*\)\)' | head -1)" || who=""
+      printf 'SOFT|new_listener|-|new LISTEN port %s %s\n' "$port" "$who"
+    fi
+    if [ "$scope" = wide ] && [ -f "$local_ref" ] && grep -qxF "$port" "$local_ref"; then
+      printf 'SOFT|listener_expanded|-|new LISTEN port %s scope widened\n' "$port"
+    fi
+  done <<< "$snapshot"
 }
 
 #---------------------------------------------------------------------------
@@ -525,6 +543,7 @@ detect_upx_new() {
   [ -f "$UPX_MARKER" ] && find_args+=(-newer "$UPX_MARKER")
   local f
   while IFS= read -r -d '' f; do
+    [[ "$f" != *[[:cntrl:]]* ]] || continue
     # grep -a rather than strings(1): strings comes from binutils, which is not
     # installed on a minimal server, and this detector silently found nothing
     # there -- the worst failure mode a detector has.
@@ -538,7 +557,15 @@ detect_upx_new() {
 #---------------------------------------------------------------------------
 # Run every detector; all findings on stdout.
 #---------------------------------------------------------------------------
+detect_ssh_activity() {
+  [ "${DETECT_SSH:-1}" = 1 ] || return 0
+  [ $(( ${CERBERUS_PASS:-0} % 2 )) -eq 0 ] || return 0
+  command -v python3 >/dev/null || return 0
+  python3 -I -B "$CERBERUS_ROOT/lib/ssh_activity.py" "$STATE_DIR" "$SSH_FAILURE_THRESHOLD" "$DRY_RUN"
+}
+
 run_all_detectors() {
+  detect_ssh_activity
   detect_malware_paths
   detect_malware_hashes
   detect_proc_exe

@@ -45,7 +45,7 @@ source "$_dir/lib/digest.sh"
 # shellcheck source=lib/sshharden.sh
 source "$_dir/lib/sshharden.sh"
 
-VERSION="2.1.3"
+VERSION="3.0.0"
 
 one_pass() {
   local act="$1"   # act | noact
@@ -54,7 +54,7 @@ one_pass() {
   if [ -z "$findings" ]; then
     [ "$act" = "noact" ] && echo "(no findings)"
     # an empty pass still ages out what has gone away
-    [ "$act" = "act" ] && { alert_state_load; alert_state_save; }
+    if [ "$act" = "act" ]; then alert_state_load; alert_state_save || return 1; fi
     return 0
   fi
   # What was already reported, so a finding still open from the last pass is
@@ -66,11 +66,19 @@ one_pass() {
     if [ "$act" = "noact" ]; then
       printf '%s\n' "$line"
     else
-      printf '%s\n' "$line" >&2
+      # The private event store can contain key data and command lines.
+      # Keep these details out of the system journal.
+      if [ -n "${CERBERUS_PASS:-}" ]; then
+        local severity category process
+        IFS='|' read -r severity category process _ <<< "$line"
+        printf '%s|%s|%s\n' "$severity" "$category" "$process" >&2
+      else
+        printf '%s\n' "$line" >&2
+      fi
       handle_finding "$line"
     fi
   done <<< "$findings"
-  [ "$act" = "act" ] && alert_state_save
+  if [ "$act" = "act" ]; then alert_state_save || return 1; fi
   return 0
 }
 
@@ -79,7 +87,7 @@ cmd_run() {
   # A daemon running on a config anyone can rewrite is worse than no daemon:
   # the host looks defended and is not.
   check_config_perms || { err "refusing to start"; exit 1; }
-  apply_c2_firewall
+  [ "$AUTO_RESPONSE" = 1 ] && apply_c2_firewall
   baseline_diff >/dev/null 2>&1 || true   # seed baseline on first ever run
   trap 'info "Eyes Cerberus stopping"; exit 0' TERM INT
   export CERBERUS_PASS=0
@@ -99,7 +107,14 @@ cmd_run() {
           "config or signatures became writable by someone other than root -- auto-response disabled for this run"
       fi
     fi
-    one_pass act || warn "detector pass returned $?"
+    if one_pass act; then
+      # Report completed daemon passes independently of detections or manual scans.
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${EPOCHSECONDS:-$(date +%s)}" "$VERSION" \
+        "$SENSOR_INTERVAL" "$AUTO_RESPONSE" "$DRY_RUN" "$DETECT_SSH" > "$STATE_DIR/heartbeat.tmp" \
+        && mv -f "$STATE_DIR/heartbeat.tmp" "$STATE_DIR/heartbeat" || warn "heartbeat unavailable"
+    else
+      warn "detector pass returned $?"
+    fi
     rotate_logs
     CERBERUS_PASS=$(( CERBERUS_PASS + 1 ))
     if [ $(( CERBERUS_PASS % hb_every )) -eq 0 ]; then
@@ -150,6 +165,7 @@ case "${1:-run}" in
   dryscan)  check_config_perms || warn "continuing anyway: dryscan changes nothing"
             CERBERUS_DRY_RUN=1 DRY_RUN=1 one_pass noact ;;
   baseline) baseline_build ;;
+  keys) key_review ;;
   notify-failure) cmd_notify_failure ;;
   notify-test)
     if [ "$NOTIFY_METHOD" = log ]; then
@@ -159,6 +175,9 @@ case "${1:-run}" in
     notify TEST "Test notification from $(hostname 2>/dev/null || echo unknown)" \
       && printf 'Test notification accepted by %s.\n' "$NOTIFY_METHOD"
     ;;
+  triage|sources|doctor)
+    require_tool python3 || exit 1
+    exec python3 -I -B "$_dir/lib/telemetry.py" "$1" "$STATE_DIR" "${@:2}" ;;
   daily-digest) shift; cmd_daily_digest "$@" ;;
   telegram-poll)
     [ "$NOTIFY_METHOD" = telegram ] || exit 0
@@ -169,7 +188,7 @@ case "${1:-run}" in
     fi
     require_tool python3 || exit 1
     TG_TOKEN="$TG_TOKEN" TG_CHAT="$TG_CHAT" CERBERUS_CONF_DIR="$ETC_DIR" CERBERUS_STATE_DIR="$STATE_DIR" \
-      exec python3 -I -u "$_dir/lib/telegram_poll.py" "$_dir/cerberus.sh"
+      exec python3 -I -u "$_dir/lib/telegram_poll.py" "$STATE_DIR"
     ;;
   quarantine) shift; cmd_quarantine "$@" ;;
   update-sigs) shift; sig_update "$@" ;;
@@ -185,9 +204,13 @@ Usage: $0 {run|scan|dryscan|baseline|version}
   dryscan   one pass: detect + print only, no action
   baseline  rebuild persistence baseline from current host state
   notify-test    send a test message through the configured notification channel
-  daily-digest [--preview]
+  keys   compare root SSH key fingerprints against the reference
+  triage [--json]   prioritised open changes and recent HARD findings
+  sources [--json]  SSH peers seen in the last observation window
+  doctor [--json]   monitor health, freshness and response mode
+  daily-digest [--preview|--telegram-preview]
             send the daily summary or print it locally
-  telegram-poll  answer /status for the configured private Telegram chat
+  telegram-poll  answer read-only questions for the configured private Telegram chat
   notify-failure  emit a "daemon is down" alert (used by OnFailure=)
   quarantine [list|restore <id>]
             review what was contained, or put a file back

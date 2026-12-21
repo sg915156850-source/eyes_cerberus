@@ -30,13 +30,14 @@ version:
 
 lint:
 	@command -v shellcheck >/dev/null || { echo "shellcheck not installed"; exit 1; }
-	bash -n $(SCRIPTS)
+	@for script in $(SCRIPTS); do bash -n "$$script" || exit 1; done
 	shellcheck -x -S warning $(SCRIPTS)
 	@echo "lint: clean"
 
 test:
 	@command -v bats >/dev/null || { echo "bats not installed"; exit 1; }
 	bats tests
+	python3 -I -B tests/test_observations.py
 
 check: lint test
 

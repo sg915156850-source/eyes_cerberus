@@ -15,6 +15,8 @@ setup() {
   # to have would land in events.jsonl alongside what the test set up. Leave
   # only the detector under test enabled.
   cat > "$CERBERUS_CONF_DIR/cerberus.env" <<'EOF'
+AUTO_RESPONSE=1
+DETECT_SSH=0
 DETECT_HIGH_CPU=0
 DETECT_NEW_LISTENER=0
 DETECT_PERSISTENCE=0

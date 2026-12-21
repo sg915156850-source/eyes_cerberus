@@ -67,23 +67,23 @@ teardown() {
 
 # --- c2 --------------------------------------------------------------------
 
-@test "c2_beacon: nc to a known C2 address is HARD" {
+@test "c2_beacon: nc to a known C2 address is a SOFT argv match" {
   sig c2_ips.txt "203.0.113.9"
   sig c2_ports.txt "9009"
   fixture ps_args "  4242 nc 203.0.113.9 9009"
 
   run detect_c2
-  [[ "$output" == *"HARD|c2_beacon|4242|"* ]]
+  [[ "$output" == *"SOFT|c2_beacon|4242|"* ]]
   [[ "$output" == *"-> C2 203.0.113.9"* ]]
 }
 
-@test "c2_beacon: nc to a suspicious port on an unknown address is still HARD" {
+@test "c2_beacon: nc to a suspicious port on an unknown address is SOFT" {
   sig c2_ips.txt "203.0.113.9"
   sig c2_ports.txt "9009"
   fixture ps_args "  4243 nc 198.51.100.7 9009"
 
   run detect_c2
-  [[ "$output" == *"HARD|c2_beacon|4243|"* ]]
+  [[ "$output" == *"SOFT|c2_beacon|4243|"* ]]
   [[ "$output" == *"suspicious port 9009"* ]]
 }
 

@@ -1,5 +1,38 @@
 # Changelog
 
+## 3.0.0 — 2026-12-21
+
+### New
+- Local `triage`, `doctor`, `sources` and `keys` commands. Structured views
+  report data freshness, group access changes and distinguish loopback binds.
+- Passive OpenSSH correlations, with a separate signal for accepted logins
+  following failed attempts from the same peer against the same account.
+- Private Telegram queries, delivery test, daily transition history and a
+  09:00 UTC digest timer. Owner notifications work without a model.
+- Optional local MCP server with seven read-only tools, the `security_brief`
+  prompt, a real stdio contract test and a rootless synthetic demo.
+- Additional observation when a previously local TCP port binds more widely.
+
+### Changes for operators
+- New installations default to `AUTO_RESPONSE=0`. Existing settings survive.
+  Observation mode no longer installs firewall rules at startup. Existing
+  drop rules remain in place. Check them independently.
+- Command arguments alone are SOFT. Even CPU-hot miner candidates require
+  manual review. Exact known socket peers can trigger firewall enforcement
+  without terminating the contacted process. File containment rechecks
+  matched digests, declines linked files and keeps the original in place.
+- Config ownership and modes are checked before executing it. Use a regular
+  file in a trusted directory. Process snapshots omit environments. Telegram
+  and webhook URLs stay out of curl arguments. Review raw logs locally.
+- With Telegram and the default SOFT threshold, accepted logins after a
+  failure series are sent immediately. Other SOFT events are grouped by
+  default. Enable the digest timer or set `TG_SOFT_DIGEST_ONLY=0`.
+- On the first active v3 pass, the loopback reference is added separately
+  from the existing listener baseline. No historical SSH or transition data
+  is reconstructed beyond what the local logs and observation window retain.
+- Python 3.9+ supports v3 observation views. The optional MCP SDK needs an
+  isolated Python 3.11+ environment. Service aliases are local configuration.
+
 ## 2.1.3 — 2026-10-18
 
 ### Fixed

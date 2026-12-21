@@ -38,9 +38,7 @@ snapshot_pid() {
     echo "--- cmdline ---"
     tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null; echo
     echo
-    echo "--- environ ---"
-    tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | head -80 || echo "(unavailable)"
-    echo
+    # Do not collect process environments. Many contain credentials.
     echo "--- parent chain ---"
     if command -v pstree >/dev/null 2>&1; then
       pstree -sp "$pid" 2>&1 || true

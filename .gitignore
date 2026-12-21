@@ -6,6 +6,7 @@ state/
 
 # Local config (may contain a Telegram token / webhook URL).
 etc/cerberus.env
+etc/services.tsv
 
 # Build output (make deb).
 dist/
@@ -28,3 +29,8 @@ honeypot/logs/
 .DS_Store
 .vscode/
 .idea/
+
+# Python test output and optional local MCP environment
+__pycache__/
+*.py[cod]
+.venv/

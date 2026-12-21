@@ -200,20 +200,20 @@ setup() {
   chmod 755 "$SETUID_DIRS/ordinary"
   baseline_build
 
-  cp /bin/sh "$SETUID_DIRS/rootshell"
-  chmod 4755 "$SETUID_DIRS/rootshell"
+  printf fixture > "$SETUID_DIRS/marker"
+  chmod 4755 "$SETUID_DIRS/marker"
 
   run baseline_diff
   [[ "$output" == *"new in setuid:"* ]]
-  [[ "$output" == *"rootshell"* ]]
+  [[ "$output" == *"marker"* ]]
 }
 
 @test "setuid scanning is skipped when DETECT_SETUID=0" {
   SETUID_DIRS="$TEST_TMP/scan"
   mkdir -p "$SETUID_DIRS"
   DETECT_SETUID=0 baseline_build
-  cp /bin/sh "$SETUID_DIRS/rootshell"
-  chmod 4755 "$SETUID_DIRS/rootshell"
+  printf fixture > "$SETUID_DIRS/marker"
+  chmod 4755 "$SETUID_DIRS/marker"
 
   DETECT_SETUID=0 run baseline_diff
   [[ "$output" != *"setuid"* ]]

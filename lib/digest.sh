@@ -100,8 +100,17 @@ cmd_daily_digest() {
   local message
   case "${1:-}" in
     --preview) digest_text ;;
-    "") message="$(digest_text)" || return 1
-        notify DIGEST "$message" ;;
-    *) err "usage: cerberus.sh daily-digest [--preview]"; return 2 ;;
+    --telegram-preview)
+      python3 -I "$CERBERUS_ROOT/lib/telemetry.py" status "$STATE_DIR" ;;
+    "")
+      if [ "$NOTIFY_METHOD" = telegram ]; then
+        message="$(python3 -I "$CERBERUS_ROOT/lib/telemetry.py" status "$STATE_DIR" 2>/dev/null)" \
+          || message="$(digest_text)" || return 1
+        notify DIGEST "$message" plain
+      else
+        message="$(digest_text)" || return 1
+        notify DIGEST "$message"
+      fi ;;
+    *) err "usage: cerberus.sh daily-digest [--preview|--telegram-preview]"; return 2 ;;
   esac
 }
