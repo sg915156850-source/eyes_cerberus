@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.0 — Unreleased
+## 3.1.0 — 2026-12-22
 
 - Wait for a completed scan with `doctor --wait`. The startup view keeps incomplete checks visible.
 - Inspect individual observations with `open` and review one exact unit state or key line with `accept`. Keep unrelated observations open.

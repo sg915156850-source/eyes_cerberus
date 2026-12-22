@@ -1,22 +1,21 @@
-name: Release v3.0.0
+name: Release v3.1.0
 
 on:
   push:
-    branches: [main]
-    paths: [.github/workflows/release-v3.yml]
+    tags: [v3.1.0]
 
 permissions: {}
 
-concurrency: release-v3.0.0
+concurrency: release-v3.1.0
 
 env:
-  SOURCE_COMMIT: 28242f98cd9a000bad3664e47f2ba236d38e6bfa
-  DEMO: eyes-cerberus-demo-3.0.0.pyz
-  DEB: eyes-cerberus_3.0.0_all.deb
+  SOURCE_COMMIT: ${{ github.sha }}
+  DEMO: eyes-cerberus-demo-3.1.0.html
+  DEB: eyes-cerberus_3.1.0_all.deb
 
 jobs:
   build:
-    if: github.repository == 'sg915156850-source/eyes_cerberus' && github.ref == 'refs/heads/main'
+    if: github.repository == 'sg915156850-source/eyes_cerberus' && github.ref == 'refs/tags/v3.1.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -26,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: refs/tags/v3.0.0
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Package the tagged source and check both downloads
         id: package
@@ -37,38 +36,18 @@ jobs:
           SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
           export SOURCE_DATE_EPOCH
           ./packaging/build-deb.sh dist
-          test "$(dpkg-deb -f "dist/$DEB" Version)" = 3.0.0
+          test "$(dpkg-deb -f "dist/$DEB" Version)" = 3.1.0
           dpkg-deb -x "dist/$DEB" "$RUNNER_TEMP/unpacked"
-          for file in cerberus.sh master.sh lib/observations.py lib/ssh_activity.py lib/telemetry_mcp.py; do
+          for file in cerberus.sh master.sh lib/observations.py lib/review.py lib/assistant_review.py lib/ssh_activity.py lib/telemetry_mcp.py; do
             cmp "$file" "$RUNNER_TEMP/unpacked/opt/eyes-cerberus/$file"
           done
           test ! -e "$RUNNER_TEMP/unpacked/etc/eyes-cerberus/cerberus.env"
 
-          python3 -I -B - <<'PY'
-          import os
-          from pathlib import Path
-          from zipfile import ZipFile, ZipInfo
-
-          with ZipFile(Path("dist") / os.environ["DEMO"], "x") as archive:
-              for src in ("examples/demo.py", "lib/observations.py", "lib/ssh_activity.py", "LICENSE"):
-                  data = Path(src).read_bytes()
-                  name = Path(src).name
-                  if src == "examples/demo.py":
-                      # Resolve modules inside the zip, never in a sibling lib directory.
-                      name = "__main__.py"
-                      data = data.replace(b'import sys\n', b'').replace(
-                          b'sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))\n', b'')
-                      if b"sys.path" in data:
-                          raise SystemExit("Unexpected source import path")
-                  info = ZipInfo(name, date_time=(2026, 12, 21, 0, 0, 0))
-                  info.external_attr = 0o100644 << 16
-                  archive.writestr(info, data)
-          PY
-          python3 -I -B examples/demo.py > "$RUNNER_TEMP/source.txt"
+          python3 -I -B examples/review_demo.py --html > "dist/$DEMO"
+          grep -Fq '"seconds_to_key_observation": 120' "dist/$DEMO"
+          grep -Fq "connect-src 'none'" "dist/$DEMO"
+          test ! -e "$RUNNER_TEMP/unpacked/etc/eyes-cerberus/openai.key"
           cd dist
-          python3 -I -B "$DEMO" > "$RUNNER_TEMP/demo.txt"
-          diff -u "$RUNNER_TEMP/source.txt" "$RUNNER_TEMP/demo.txt"
-          grep -F '5 failures before an accepted login' "$RUNNER_TEMP/demo.txt"
           sha256sum "$DEMO" "$DEB" > SHA256SUMS
           sha256sum --check SHA256SUMS
           echo "manifest=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -102,38 +81,35 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GH_REPO/commits/v3.0.0" --jq .sha)" = "$SOURCE_COMMIT"
-          if gh release view v3.0.0 >/dev/null 2>&1; then
+          test "$(gh api "repos/$GH_REPO/commits/v3.1.0" --jq .sha)" = "$SOURCE_COMMIT"
+          if gh release view v3.1.0 >/dev/null 2>&1; then
             echo "Release already exists. Leaving it unchanged."
             exit 0
           fi
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          **Five failed SSH attempts, then a successful login. What should you check first?**
+          **Review one change without accepting the rest of the server.**
 
-          Eyes Cerberus groups SSH activity and changes to root keys, services and listening sockets on one Linux host. Check the last completed scan with `cerberus doctor`, then review priorities with `cerberus triage`. Telegram alerts and the local read-only MCP server for Codex are optional.
+          Download **eyes-cerberus-demo-3.1.0.html** below and open it in a browser. The demo uses four synthetic observations, works offline and needs no account. Select **RU** for Russian. Follow an SSH login to the nearby root key observation, then mark one expected service state as reviewed. Timing alone cannot establish who added the key.
 
-          ### Try the offline demo
+          ### On your Linux host
 
-          Download **eyes-cerberus-demo-3.0.0.pyz** and **SHA256SUMS** below into an empty directory. On Linux with Python 3.9+ run
+          - Wait for a completed scan with `sudo cerberus doctor --wait 60`.
+          - Choose a finding with `sudo cerberus open`, inspect it with `sudo cerberus open ID` or use the `/open` menu in a private Telegram chat.
+          - Review a single verified service state or root key line. Root keys require local confirmation. A decision expires when a scan observes that the entry is gone.
+          - Ask Codex to check `monitor_health` and `review_findings`. All eight MCP tools are read-only. Telegram service approvals and optional direct OpenAI API requests have separate opt-ins. Both default to off. API charges may apply.
 
-          ```bash
-          sha256sum --check --ignore-missing SHA256SUMS && python3 -I -B eyes-cerberus-demo-3.0.0.pyz
-          ```
+          ### Debian or Ubuntu with systemd
 
-          The demo needs no root access or third-party packages. It uses synthetic events, reads no host logs and makes no network requests. An accepted login calls for verification with the account owner. The observed peer can be a relay.
-
-          ### Install on Debian or Ubuntu with systemd
-
-          Download **eyes-cerberus_3.0.0_all.deb** and **SHA256SUMS** into an empty directory. Review the [packaging script](https://github.com/sg915156850-source/eyes_cerberus/blob/v3.0.0/packaging/build-deb.sh) before installing as root.
+          Download **eyes-cerberus_3.1.0_all.deb** and **SHA256SUMS** into an empty directory. Review the [packaging script](https://github.com/sg915156850-source/eyes_cerberus/blob/v3.1.0/packaging/build-deb.sh) and check the files before installing.
 
           ```bash
-          sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./eyes-cerberus_3.0.0_all.deb
+          sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./eyes-cerberus_3.1.0_all.deb
           ```
 
-          A fresh install leaves the service stopped in observation mode. Review `/etc/eyes-cerberus/cerberus.env` and the starting state of the host before enabling scans. For upgrades, back up your configuration and state, keep the same installation method and review `AUTO_RESPONSE`.
+          A fresh installation leaves the service stopped in observation mode. Review the configuration before starting it. If upgrading, back up your state and configuration, keep the same installation method, check `AUTO_RESPONSE` and reconnect your MCP client.
 
-          [First scan and configuration](https://github.com/sg915156850-source/eyes_cerberus#install-on-a-linux-host) · [Инструкция на русском](https://github.com/sg915156850-source/eyes_cerberus/blob/main/README.ru.md) · [Changes and migration](https://github.com/sg915156850-source/eyes_cerberus/blob/v3.0.0/CHANGELOG.md)
+          [Setup and first scan](https://github.com/sg915156850-source/eyes_cerberus/blob/v3.1.0/README.md#install-on-a-linux-host) · [Инструкция на русском](https://github.com/sg915156850-source/eyes_cerberus/blob/v3.1.0/README.ru.md) · [Review limits and privacy](https://github.com/sg915156850-source/eyes_cerberus/blob/v3.1.0/docs/operations.md)
           NOTES
-          gh release create v3.0.0 --verify-tag \
-            --title "Eyes Cerberus 3.0.0 · SSH login triage and read-only MCP" \
+          gh release create v3.1.0 --verify-tag \
+            --title "Eyes Cerberus 3.1.0 · Individual reviews and interactive SSH timelines" \
             --notes-file "$RUNNER_TEMP/notes.md" "$DEMO" "$DEB" SHA256SUMS
