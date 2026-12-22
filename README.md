@@ -35,6 +35,8 @@ A successful login after failures can be the owner remembering a password. Cerbe
 
 If the demo helped you decide what to check first, consider starring the project on GitHub.
 
+Managing several servers? [See how the Fleet pilot distinguishes a missed report from a stalled scan](docs/fleet.md).
+
 ## What to check first
 
 | Owner's question | Terminal | Private Telegram |
